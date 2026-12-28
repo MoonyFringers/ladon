@@ -23,7 +23,7 @@ chosen over the alternatives.
 | [ADR-014](adr-014-http-client-protocols.md) | Structural HTTP Client Protocols | Accepted |
 | [ADR-015](adr-015-generic-ses-protocols.md) | Generic SES Protocol Types | Accepted |
 | [ADR-016](adr-016-plan-execute-on-leaf-contract.md) | `execute_plan`'s `on_planned_leaf` Contract and `CrawlPlan.leaves` Representation | Accepted |
-| [ADR-017](adr-017-run-telemetry-contract.md) | Run-Telemetry Envelope and Exit-Status Contract | Proposed |
+| [ADR-017](adr-017-run-telemetry-contract.md) | Run-Telemetry Envelope and Exit-Status Contract | Accepted — v0.4.0 |
 
 ## Format
 
