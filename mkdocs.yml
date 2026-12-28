@@ -101,3 +101,4 @@ nav:
     - ADR-014 Structural HTTP Client Protocols: decisions/adr-014-http-client-protocols.md
     - ADR-015 Generic SES Protocol Types: decisions/adr-015-generic-ses-protocols.md
     - ADR-016 Plan/Execute `on_planned_leaf` Contract: decisions/adr-016-plan-execute-on-leaf-contract.md
+    - ADR-017 Run-Telemetry Contract: decisions/adr-017-run-telemetry-contract.md
