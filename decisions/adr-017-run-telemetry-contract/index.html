@@ -1,0 +1,3822 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Resilient, extensible web crawling framework.">
+      
+      
+      
+        <link rel="canonical" href="https://moonyfringers.github.io/ladon/decisions/adr-017-run-telemetry-contract/">
+      
+      
+        <link rel="prev" href="../adr-016-plan-execute-on-leaf-contract/">
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/logo.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>ADR-017 Run-Telemetry Contract - Ladon</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  
+<meta property="og:type" content="website" />
+<meta property="og:title" content="ADR-017 Run-Telemetry Contract - Ladon" />
+<meta property="og:description" content="Resilient, extensible web crawling framework." />
+<meta property="og:image" content="https://moonyfringers.github.io/ladon/assets/images/social/decisions/adr-017-run-telemetry-contract.png" />
+<meta property="og:image:type" content="image/png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:url" content="https://moonyfringers.github.io/ladon/decisions/adr-017-run-telemetry-contract/" />
+<meta property="twitter:card" content="summary_large_image" />
+<meta property="twitter:title" content="ADR-017 Run-Telemetry Contract - Ladon" />
+<meta property="twitter:description" content="Resilient, extensible web crawling framework." />
+<meta property="twitter:image" content="https://moonyfringers.github.io/ladon/assets/images/social/decisions/adr-017-run-telemetry-contract.png" />
+</head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#adr-017-run-telemetry-envelope-and-exit-status-contract" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Ladon" class="md-header__button md-logo" aria-label="Ladon" data-md-component="logo">
+      
+  <img src="../../assets/logo.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Ladon
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              ADR-017 Run-Telemetry Contract
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/moonyfringers/ladon" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    moonyfringers/ladon
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../alternatives/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Alternatives
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../changelog/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Changelog
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../getting-started/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Getting Started
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../guides/how-ladon-works/" class="md-tabs__link">
+          
+  
+  
+  Guides
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../api/networking/" class="md-tabs__link">
+          
+  
+  
+  API Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  
+  Decisions
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Ladon" class="md-nav__button md-logo" aria-label="Ladon" data-md-component="logo">
+      
+  <img src="../../assets/logo.svg" alt="logo">
+
+    </a>
+    Ladon
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/moonyfringers/ladon" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    moonyfringers/ladon
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../alternatives/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Alternatives
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/how-ladon-works/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How Ladon Works
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/concepts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/cookbook/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cookbook
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/authoring-plugins/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Authoring Plugins
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/cloudflare-bypass/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cloudflare-Protected Targets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/networking/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Networking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/runner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/plugins/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Plugins
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Decisions
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr-001-ladon-architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-001 Architecture
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--accepted"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr-002-http-status-result-contract/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-002 HTTP Result Contract
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--accepted"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr-003-plugin-adapter-interface/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-003 Plugin Interface
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--accepted"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr-004-ses-protocol-design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-004 SES Protocol Design
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--accepted"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr-005-asset-storage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-005 Asset Storage (`ladon.storage`)
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--accepted"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr-006-persistence-layer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-006 Persistence Layer
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--accepted"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr-007-circuit-breaker/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-007 Circuit Breaker
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--accepted"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr-008-robots-txt/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-008 robots.txt
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--accepted"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr-009-observability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-009 Observability (Structured Logging, Metrics, Alerting)
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--proposed"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr-010-dual-license-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-010 Dual-License Model (AGPL-3.0-only + Commercial)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr-011-curl-cffi-cloudflare-bypass/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-011 curl-cffi as the Cloudflare-Bypass HTTP Backend
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--accepted"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr-012-session-contract-boundary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-012 Session Contract Boundary in `SyncPolicyBase`
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--accepted"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr-013-multi-source-fetch-resolution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-013 Multi-Source Fetch Resolution
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--accepted"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr-014-http-client-protocols/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-014 Structural HTTP Client Protocols
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--accepted"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr-015-generic-ses-protocols/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-015 Generic SES Protocol Types
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--accepted"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr-016-plan-execute-on-leaf-contract/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-016 Plan/Execute `on_planned_leaf` Contract
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--accepted"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-017 Run-Telemetry Contract
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--accepted"></span>
+  
+
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-017 Run-Telemetry Contract
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--accepted"></span>
+  
+
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#context-and-problem-statement" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Context and Problem Statement
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#decision-drivers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decision Drivers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#considered-options" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Considered Options
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#decision-outcome" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decision Outcome
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Decision Outcome">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1-run-identity-and-context" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Run identity and context
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-run-granularity-and-root-lifecycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Run granularity and root lifecycle
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-versioned-events" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Versioned events
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3. Versioned events">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#schema-compatibility" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Schema compatibility
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#event-catalogue" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Event catalogue
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#4-observer-semantics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Observer semantics
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#5-discovery-outcomes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Discovery outcomes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#6-structured-failures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Structured failures
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#7-leaf-accounting-and-terminal-snapshot" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Leaf accounting and terminal snapshot
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="7. Leaf accounting and terminal snapshot">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#terminal-runsnapshot-schema" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Terminal RunSnapshot schema
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#8-status-and-exit-codes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Status and exit codes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#9-leaf-provenance-without-callback-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Leaf provenance without callback changes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#10-not-ready-is-control-flow" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. Not-ready is control flow
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#11-exception-boundaries-and-async-latches" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11. Exception boundaries and async latches
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#12-cooperative-cancellation-and-incomplete-accounting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12. Cooperative cancellation and incomplete accounting
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#13-plan-and-execute-as-one-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13. Plan and execute as one run
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="13. Plan and execute as one run">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#event-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Event order
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#14-progress-and-heartbeat" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14. Progress and heartbeat
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#15-field-mapping" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        15. Field mapping
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#16-amendments-to-earlier-decisions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        16. Amendments to earlier decisions
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="16. Amendments to earlier decisions">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#public-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Public names
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#17-breaking-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        17. Breaking changes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#consequences" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Consequences
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#confirmation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Confirmation
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pros-and-cons-of-the-options" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pros and Cons of the Options
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Pros and Cons of the Options">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-opentelemetry-as-the-contract" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A — OpenTelemetry as the contract
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#b-return-value-only" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        B — Return-value only
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#c-versioned-event-envelope-via-a-synchronous-observer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        C — Versioned event envelope via a synchronous observer
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#d-core-owned-persistence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D — Core-owned persistence
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#more-information" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        More Information
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#context-and-problem-statement" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Context and Problem Statement
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#decision-drivers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decision Drivers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#considered-options" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Considered Options
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#decision-outcome" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decision Outcome
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Decision Outcome">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1-run-identity-and-context" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Run identity and context
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-run-granularity-and-root-lifecycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Run granularity and root lifecycle
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-versioned-events" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Versioned events
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3. Versioned events">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#schema-compatibility" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Schema compatibility
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#event-catalogue" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Event catalogue
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#4-observer-semantics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Observer semantics
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#5-discovery-outcomes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Discovery outcomes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#6-structured-failures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Structured failures
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#7-leaf-accounting-and-terminal-snapshot" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Leaf accounting and terminal snapshot
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="7. Leaf accounting and terminal snapshot">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#terminal-runsnapshot-schema" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Terminal RunSnapshot schema
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#8-status-and-exit-codes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Status and exit codes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#9-leaf-provenance-without-callback-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Leaf provenance without callback changes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#10-not-ready-is-control-flow" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. Not-ready is control flow
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#11-exception-boundaries-and-async-latches" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11. Exception boundaries and async latches
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#12-cooperative-cancellation-and-incomplete-accounting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12. Cooperative cancellation and incomplete accounting
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#13-plan-and-execute-as-one-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13. Plan and execute as one run
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="13. Plan and execute as one run">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#event-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Event order
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#14-progress-and-heartbeat" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14. Progress and heartbeat
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#15-field-mapping" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        15. Field mapping
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#16-amendments-to-earlier-decisions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        16. Amendments to earlier decisions
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="16. Amendments to earlier decisions">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#public-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Public names
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#17-breaking-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        17. Breaking changes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#consequences" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Consequences
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#confirmation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Confirmation
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pros-and-cons-of-the-options" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pros and Cons of the Options
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Pros and Cons of the Options">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-opentelemetry-as-the-contract" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A — OpenTelemetry as the contract
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#b-return-value-only" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        B — Return-value only
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#c-versioned-event-envelope-via-a-synchronous-observer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        C — Versioned event envelope via a synchronous observer
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#d-core-owned-persistence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D — Core-owned persistence
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#more-information" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        More Information
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="adr-017-run-telemetry-envelope-and-exit-status-contract">ADR-017 — Run-Telemetry Envelope and Exit-Status Contract</h1>
+<h2 id="context-and-problem-statement">Context and Problem Statement</h2>
+<p>Ladon 0.3 cannot give an operator a complete, structured account of what a
+run did. A deployment that keeps a relational run ledger is a first
+consumer, but every adapter needs the same stable contract for identity, progress, failures, final status, and exit
+codes.</p>
+<p>The current implementation exposes the gaps directly:</p>
+<ul>
+<li><code>src/ladon/runner.py</code>'s <code>run_plugin</code> converts
+  <code>plugin.source.discover(client)</code> to a tuple and processes that tuple. Zero
+  discovered refs therefore produce an empty <code>PluginRunResult</code> rather than a
+  distinct discovery outcome.</li>
+<li><code>RunResult.errors</code> stores strings whose meaning is encoded by prefixes such
+  as <code>expander branch</code>, <code>ref[N] consume failed</code>, and
+  <code>ref[N] callback failed</code>. Callers cannot reliably classify those failures
+  without parsing presentation text.</li>
+<li><code>OnLeafCallback</code> is <code>Callable[[LeafRecordT, ParentT], None]</code>; it carries no
+  run identity or leaf provenance.</li>
+<li><code>ExpansionNotReadyError</code> is a member of <code>FATAL_PLUGIN_ERRORS</code>. In
+  <code>run_plugin</code> one not-ready root aborts the whole invocation, because the
+  runners re-raise it or do not catch it, and every later root is lost.</li>
+<li>Both async leaf engines create every leaf task up front and only call
+  <code>_raise_first_fatal_outcome</code> after <code>asyncio.gather</code> returns. A fatal leaf
+  error does not stop queued leaves from calling <code>consume()</code>.</li>
+<li><code>src/ladon/cli.py</code> exits with 3 for <code>ExpansionNotReadyError</code>, and with 2
+  whenever <code>leaves_failed &gt; 0</code> or there are errors, even when every leaf
+  failed. Neither is aligned with the exit-status contract adopted here.</li>
+<li><code>src/ladon/observability/protocol.py</code> refers to <code>MetricsBackend</code> and
+  <code>NullMetrics</code> in its docstring, but neither type exists in <code>src/ladon</code>. This
+  leaves the observability package referring to a contract that has not been
+  implemented.</li>
+</ul>
+<p>ADR-006 defines <code>RunRecord</code>, <code>Repository</code>, and <code>RunAudit</code>, while keeping
+persistence outside the runner. ADR-009 proposes metrics and structured
+logging. Neither gives the runner a durable, loss-aware event contract.
+Return values alone also cannot show live progress or describe a run that
+never returns.</p>
+<h2 id="decision-drivers">Decision Drivers</h2>
+<ul>
+<li>Every invocation needs a stable identity before work starts.</li>
+<li>A consumer must be able to reconstruct the final run record from events
+  without inspecting runner return values.</li>
+<li>Empty discovery, failed discovery, not-ready work, cancellation, partial
+  completion, and fatal failure must remain distinguishable.</li>
+<li>Leaf accounting must be exhaustive and mutually exclusive across sync,
+  async, and plan/execute runners.</li>
+<li>Failure classification must be structured and conservative by default.</li>
+<li>Live progress and cooperative cancellation must work without putting
+  persistence, buffering, or transport policy in core.</li>
+<li>Existing callback signatures must remain compatible.</li>
+<li>CLI and wrapper exit statuses must come from one pure mapping.</li>
+<li>The default path must add no external telemetry dependency.</li>
+</ul>
+<h2 id="considered-options">Considered Options</h2>
+<ul>
+<li><strong>A — OpenTelemetry as the contract</strong></li>
+<li><strong>B — Return-value only</strong></li>
+<li><strong>C — Versioned event envelope via a synchronous observer (chosen)</strong></li>
+<li><strong>D — Core-owned persistence</strong></li>
+</ul>
+<h2 id="decision-outcome">Decision Outcome</h2>
+<p><strong>Chosen: Option C — a versioned event envelope emitted through a
+synchronous observer.</strong> Core emits events for external consumers. The event
+catalogue, terminal snapshot schema, status precedence, and exception-boundary
+matrix are normative and take precedence over explanatory prose.</p>
+<p>The decision has seventeen parts.</p>
+<h3 id="1-run-identity-and-context">1. Run identity and context</h3>
+<p>Introduce a frozen <code>RunContext</code> with these fields.</p>
+<ul>
+<li><code>run_id: str | None = None</code>, supplied by the caller so a consumer can
+  correlate launch failures with a run before the interpreter starts. If
+  <code>context=</code> is omitted, or <code>run_id</code> is None, core generates a UUIDv4 string
+  and sets <code>run_id_generated=True</code>.</li>
+<li><code>parent_run_id: str | None = None</code> links related runs.</li>
+<li><code>attempt: int = 1</code> identifies the attempt.</li>
+<li><code>labels: Mapping[str, str]</code> defaults to an empty mapping. Core copies it
+  into a read-only mapping and treats its keys and values as opaque.</li>
+<li><code>cancel: CancellationToken | None = None</code> carries a cooperative stop signal.</li>
+<li><code>observer: RunObserver | None = None</code> is the sole observer injection point.</li>
+</ul>
+<p>All eight exported functions accept keyword-only <code>context=</code>: <code>run_crawl</code>,
+<code>run_plugin</code>, <code>plan_crawl_sync</code>, <code>execute_plan_sync</code>, <code>async_run_crawl</code>,
+<code>async_run_plugin</code>, <code>plan_crawl</code>, and <code>execute_plan</code>.</p>
+<p><code>RunIdentity</code> is the frozen projection of <code>RunContext</code> containing
+<code>run_id</code>, <code>parent_run_id</code>, <code>attempt</code>, <code>labels</code>, and
+<code>run_id_generated: bool</code>. The mutable cancellation token and observer stay
+with the context. The sequencer belongs to the run lifecycle (part 13).
+Callers supply a distinct ID for each fresh run.</p>
+<h3 id="2-run-granularity-and-root-lifecycle">2. Run granularity and root lifecycle</h3>
+<p>A run covers a single crawl, an entire plugin invocation, or the plan
+lifecycle in part 13. Root events belong to the same run and use stable,
+zero-based source indices. A single-root crawl or plan uses index 0.
+Root events carry root-local totals and use part 8 for status.
+Leaf indices are zero-based and root-local. The runner assigns them in
+selection order after all selection filters and before dispatch.</p>
+<h3 id="3-versioned-events">3. Versioned events</h3>
+<p><code>ladon.run/1</code> names a Python API. <code>RunEvent</code> is the union of frozen
+event dataclasses, each with a literal <code>type</code> discriminator and the common
+header below. Core passes refs and plugin records as opaque objects.
+Exporters outside core own serialization to JSON, metrics, and durable records.</p>
+<ul>
+<li><code>schema: Literal["ladon.run/1"] = "ladon.run/1"</code></li>
+<li><code>type</code>: the event name from the catalogue</li>
+<li><code>run_id: str</code></li>
+<li><code>seq: int</code>, starting at 1 and incrementing by 1 for every event emitted
+  by that run, including events whose observer call raises</li>
+<li><code>emitted_at: datetime</code>, a timezone-aware UTC wall-clock timestamp</li>
+</ul>
+<h4 id="schema-compatibility">Schema compatibility</h4>
+<p>Within <code>ladon.run/1</code>, additions may introduce event types or optional payload
+fields with defaults. Consumers MUST ignore unknown event types and unknown
+fields. <code>seq</code> remains contiguous across all event types, including ignored
+ones. Consumers MUST validate contiguity using <code>seq</code> before filtering by type.
+Consumers MUST treat an unrecognized schema version as unsupported and skip
+its events without interpreting them as <code>ladon.run/1</code>.</p>
+<p>A new major schema (<code>ladon.run/2</code>) is required to add a required field, remove
+or rename a field, change a field's type or meaning, change the closed
+<code>LeafOutcome</code> partition or <code>RunStatus</code> set, or weaken ordering or emission
+guarantees.</p>
+<h4 id="event-catalogue">Event catalogue</h4>
+<p>Guaranteed entries apply when their listed trigger occurs and control remains
+with the runner. After an external interruption, finalization is best-effort
+under part 12. These guarantees describe emission, which is an attempted
+observer call when an observer is installed.</p>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>When emitted</th>
+<th>Payload fields and types</th>
+<th>Emission</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>run_started</code></td>
+<td>On entry to a fresh run, before work or cancellation checks</td>
+<td><code>identity: RunIdentity</code>, <code>plugin_name: str</code>, <code>adapter_version: str \| None</code> (<code>getattr(plugin, "version", None)</code>, an optional plugin attribute), <code>ladon_version: str</code>, <code>top_ref: object \| None</code>, <code>started_at: datetime</code></td>
+<td>Guaranteed</td>
+</tr>
+<tr>
+<td><code>discovery_completed</code></td>
+<td>On successful materialisation, including empty results</td>
+<td><code>roots: int</code>, <code>outcome: Literal["found", "empty_intentional", "empty_unexplained"]</code>, <code>reason: str \| None</code> from <code>EmptyDiscovery.reason</code> for intentional empty</td>
+<td>Guaranteed</td>
+</tr>
+<tr>
+<td><code>discovery_failed</code></td>
+<td>On a discovery <code>Exception</code>, including during iteration</td>
+<td><code>roots: int</code> yielded before failure, <code>failure: CrawlFailure</code> with <code>stage="discover"</code></td>
+<td>Guaranteed</td>
+</tr>
+<tr>
+<td><code>planning_completed</code></td>
+<td>On successful contextual expansion, before the post-expansion check</td>
+<td><code>expanded: int</code></td>
+<td>Guaranteed</td>
+</tr>
+<tr>
+<td><code>root_started</code></td>
+<td>At root admission, before its expansion, or before replaying a context-free plan's failures</td>
+<td><code>root_index: int</code>, <code>ref: object</code></td>
+<td>Guaranteed</td>
+</tr>
+<tr>
+<td><code>leaf_phase_started</code></td>
+<td>When final selection for a root is fixed, including a selection of zero</td>
+<td><code>root_index: int</code>, <code>expanded: int \| None</code>, <code>selected: int</code></td>
+<td>Guaranteed</td>
+</tr>
+<tr>
+<td><code>leaf_finished</code></td>
+<td>Once per terminal selected leaf</td>
+<td><code>root_index: int</code>, <code>leaf_index: int</code> (zero-based and root-local, in selection order), <code>ref: object</code>, <code>outcome: LeafOutcome</code>, <code>ctx: LeafContext \| None</code> (None for skipped), <code>record: object \| None</code> (consume result when available), <code>reason: str \| None</code> (required for rejection and quarantine)</td>
+<td>Guaranteed</td>
+</tr>
+<tr>
+<td><code>failure</code></td>
+<td>At an expansion, consume, or callback diagnostic boundary in part 11</td>
+<td><code>failure: CrawlFailure</code>, <code>root_index: int</code> for the affected root, <code>leaf_index: int \| None</code> (None for expansion, required for consume and callback), <code>branch_isolated: bool</code> (matches <code>failure.branch_isolated</code>)</td>
+<td>Guaranteed for <code>Exception</code> paths in the matrix</td>
+</tr>
+<tr>
+<td><code>progress</code></td>
+<td>At a leaf-terminal checkpoint meeting part 14 thresholds</td>
+<td><code>counts: RunCounts</code></td>
+<td>Best-effort heartbeat</td>
+</tr>
+<tr>
+<td><code>root_finished</code></td>
+<td>Once for each started root, when its work and accounting end</td>
+<td><code>root_index: int</code>, <code>ref: object</code>, <code>status: RunStatus</code>, <code>counts: RootCounts</code></td>
+<td>Guaranteed, best-effort on interruption</td>
+</tr>
+<tr>
+<td><code>run_finished</code></td>
+<td>Once on finalization, from a <code>finally</code> block for runner work or by explicit close</td>
+<td><code>record: RunSnapshot</code></td>
+<td>Guaranteed, best-effort on interruption</td>
+</tr>
+</tbody>
+</table>
+<p><code>LeafOutcome</code> is the literal union of the seven outcome names in part 7.
+One <code>leaf_finished</code> type exposes the partition through a single discriminator
+and gives every terminal outcome the same indexing and provenance fields.</p>
+<h3 id="4-observer-semantics">4. Observer semantics</h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="k">class</span><span class="w"> </span><span class="nc">RunObserver</span><span class="p">(</span><span class="n">Protocol</span><span class="p">):</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">on_event</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">event</span><span class="p">:</span> <span class="n">RunEvent</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span> <span class="o">...</span>
+</code></pre></div>
+<p><code>RunContext.observer</code> supplies the observer. With <code>None</code>, delivery is a no-op.
+Callbacks run synchronously in <code>seq</code> order and are serialized per run, including
+in async runners. Concurrent runs have no shared ordering guarantee and may
+call a shared observer concurrently. An observer must not block and must
+buffer any I/O outside core.</p>
+<p>An observer <code>Exception</code> follows the matrix in part 11. The finish snapshot
+includes observer errors raised before its delivery. An <code>Exception</code> raised
+while delivering that snapshot is logged under the same per-type rule and
+cannot update the snapshot. Observer <code>BaseException</code> handling is in part 12.</p>
+<h3 id="5-discovery-outcomes">5. Discovery outcomes</h3>
+<p><code>Source</code> and <code>AsyncSource</code> may return <code>EmptyDiscovery(reason: str)</code> to
+declare an intentional empty result. The event catalogue defines discovery
+payloads, and parts 8 and 11 govern status and propagation.</p>
+<p>The discovery boundary includes the call and full materialisation of the
+iterable. If discovery yields N refs and then raises an <code>Exception</code>, the
+snapshot records <code>discovered=N</code> and the runner discards those refs. They
+are absent from <code>top_refs</code> and <code>roots</code> and contribute nothing to
+<code>roots_skipped</code>. Root readiness is handled separately by part 10.</p>
+<h3 id="6-structured-failures">6. Structured failures</h3>
+<p><code>CrawlFailure</code> is frozen. Its fields are
+<code>stage: Literal["discover", "expand", "consume", "callback"]</code>,
+<code>ref: object | None</code>, <code>parent_ref: object | None</code>, <code>exc_type: str</code>,
+<code>message: str</code>, <code>reason_category: Literal["input_data", "crawler_structural"]</code>,
+<code>retryable: bool</code>, <code>ts: datetime</code> (timezone-aware UTC), and
+<code>branch_isolated: bool = False</code>. Ref fields are None when unavailable.
+<code>branch_isolated</code> is true exactly for isolated expansion failures, including
+replayed branch failures from plans. Consume and callback diagnostics use the
+same root and leaf indices as their corresponding terminal event.</p>
+<p>The category is <code>input_data</code> only for <code>InputDataError</code> and
+<code>crawler_structural</code> otherwise. <code>InputDataError</code> accepts <code>retryable=</code>.
+Core reads the first explicit <code>retryable</code> attribute on the exception or
+along its explicit <code>__cause__</code> chain, outermost first, defaulting to False.
+The attribute classifies eligibility for a later run independently of
+request-level replay. Adapters propagate transience with
+<code>raise ... from result.error</code> or an explicit <code>retryable=</code>; HTTP errors reach
+plugins as <code>Result.error</code> values. <code>RequestTimeoutError</code>, <code>TransientNetworkError</code>,
+and <code>RateLimitedError</code> gain <code>retryable=True</code>, and the
+<code>TransientNetworkError</code> docstring adopts this meaning.</p>
+<h3 id="7-leaf-accounting-and-terminal-snapshot">7. Leaf accounting and terminal snapshot</h3>
+<p>Selected leaves form a closed partition. When <code>accounting_complete=True</code>,
+core guarantees:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>selected == committed + failed + callback_failed + rejected
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>            + quarantined + deferred + skipped
+</code></pre></div>
+<p><code>committed</code> means the consume and callback pipeline completed, or consume
+completed and no callback was supplied. <code>LeafRejected(reason: str)</code> raised
+by <code>consume()</code> bypasses the callback and emits the leaf terminal event with
+that reason. <code>Quarantined(record, reason: str)</code> returned by <code>consume()</code>
+bypasses the callback and carries the record and reason in the leaf terminal
+event. Rejection is neutral; quarantine counts as a successful consume for
+rows 5 and 6 of part 8. <code>Quarantined</code> is covariant in its record type.</p>
+<h4 id="terminal-runsnapshot-schema">Terminal RunSnapshot schema</h4>
+<p>The terminal telemetry record is a frozen <code>RunSnapshot</code>. ADR-006's
+mutable audit <code>RunRecord</code> remains separate from <code>RunSnapshot</code>. Part 16
+defines its widened status values. The table gives the event
+that first establishes each field or contributes counts beyond their
+initial values. Types are non-nullable unless they include None.
+Count contributions are cumulative and never decrease.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+<th>First set by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>run_id</code></td>
+<td><code>str</code></td>
+<td>Run identity</td>
+<td><code>run_started</code></td>
+</tr>
+<tr>
+<td><code>run_id_generated</code></td>
+<td><code>bool</code></td>
+<td>Whether core generated the ID</td>
+<td><code>run_started</code></td>
+</tr>
+<tr>
+<td><code>parent_run_id</code></td>
+<td><code>str \| None</code></td>
+<td>Related run, when supplied</td>
+<td><code>run_started</code></td>
+</tr>
+<tr>
+<td><code>attempt</code></td>
+<td><code>int</code></td>
+<td>Attempt number</td>
+<td><code>run_started</code></td>
+</tr>
+<tr>
+<td><code>labels</code></td>
+<td><code>Mapping[str, str]</code></td>
+<td>Immutable copy of caller labels</td>
+<td><code>run_started</code></td>
+</tr>
+<tr>
+<td><code>plugin_name</code></td>
+<td><code>str</code></td>
+<td>Plugin name</td>
+<td><code>run_started</code></td>
+</tr>
+<tr>
+<td><code>adapter_version</code></td>
+<td><code>str \| None</code></td>
+<td>Optional plugin <code>version</code> attribute, None when absent</td>
+<td><code>run_started</code></td>
+</tr>
+<tr>
+<td><code>ladon_version</code></td>
+<td><code>str</code></td>
+<td>Framework version</td>
+<td><code>run_started</code></td>
+</tr>
+<tr>
+<td><code>top_ref</code></td>
+<td><code>object \| None</code></td>
+<td>Single root ref, or None for a plugin run or legacy plan without a ref</td>
+<td><code>run_started</code></td>
+</tr>
+<tr>
+<td><code>started_at</code></td>
+<td><code>datetime</code></td>
+<td>UTC run start</td>
+<td><code>run_started</code></td>
+</tr>
+<tr>
+<td><code>discovered</code></td>
+<td><code>int</code></td>
+<td>Refs yielded by discovery, including discarded refs</td>
+<td><code>discovery_completed</code> or <code>discovery_failed</code></td>
+</tr>
+<tr>
+<td><code>roots_started</code></td>
+<td><code>int</code></td>
+<td>Admitted roots</td>
+<td><code>root_started</code></td>
+</tr>
+<tr>
+<td><code>roots_not_ready</code></td>
+<td><code>int</code></td>
+<td>Started roots that encountered not-ready, regardless of terminal status</td>
+<td><code>root_finished</code></td>
+</tr>
+<tr>
+<td><code>roots_skipped</code></td>
+<td><code>int</code></td>
+<td>Discovered roots not admitted for any reason (token, run-wide stop latch, interruption cut-off). Their leaves are outside the partition</td>
+<td><code>run_finished</code></td>
+</tr>
+<tr>
+<td><code>expanded</code></td>
+<td><code>int \| None</code></td>
+<td>Leaves produced before any selection filters; None if a plan's original count is unknown or a root's expansion never completed. Any such root makes the run total None</td>
+<td><code>planning_completed</code> for contextual plans, otherwise <code>leaf_phase_started</code>; <code>root_finished</code> establishes it if expansion completed and the leaf phase was bypassed, and establishes <code>expanded=None</code> when expansion never completed</td>
+</tr>
+<tr>
+<td><code>selected</code></td>
+<td><code>int</code></td>
+<td>Leaves admitted to the partition after all selection filters, before individual admission</td>
+<td><code>leaf_phase_started</code></td>
+</tr>
+<tr>
+<td><code>committed</code></td>
+<td><code>int</code></td>
+<td>Leaves completing their pipeline</td>
+<td><code>leaf_finished</code></td>
+</tr>
+<tr>
+<td><code>failed</code></td>
+<td><code>int</code></td>
+<td>Leaves failing in consume, including fatal failures</td>
+<td><code>leaf_finished</code></td>
+</tr>
+<tr>
+<td><code>callback_failed</code></td>
+<td><code>int</code></td>
+<td>Leaves failing in their record callback</td>
+<td><code>leaf_finished</code></td>
+</tr>
+<tr>
+<td><code>rejected</code></td>
+<td><code>int</code></td>
+<td>Leaves explicitly rejected by the sink</td>
+<td><code>leaf_finished</code></td>
+</tr>
+<tr>
+<td><code>quarantined</code></td>
+<td><code>int</code></td>
+<td>Leaves returned in a quarantine wrapper</td>
+<td><code>leaf_finished</code></td>
+</tr>
+<tr>
+<td><code>deferred</code></td>
+<td><code>int</code></td>
+<td>Admitted leaves whose sink raised not-ready</td>
+<td><code>leaf_finished</code></td>
+</tr>
+<tr>
+<td><code>skipped</code></td>
+<td><code>int</code></td>
+<td>Selected leaves denied admission</td>
+<td><code>leaf_finished</code></td>
+</tr>
+<tr>
+<td><code>consumed</code></td>
+<td><code>int</code></td>
+<td><code>committed + callback_failed + quarantined</code></td>
+<td>Derived from <code>leaf_finished</code></td>
+</tr>
+<tr>
+<td><code>branch_failures</code></td>
+<td><code>int</code></td>
+<td>Isolated expansion failures, including legacy errors</td>
+<td><code>failure</code> for the isolated expansion row in part 11</td>
+</tr>
+<tr>
+<td><code>failures</code></td>
+<td><code>tuple[CrawlFailure, ...]</code></td>
+<td>Diagnostic failures in emission order</td>
+<td><code>failure</code> or <code>discovery_failed</code></td>
+</tr>
+<tr>
+<td><code>observer_errors</code></td>
+<td><code>int</code></td>
+<td>Observer <code>Exception</code> count through the snapshot cutoff in part 4</td>
+<td><code>progress</code> or <code>run_finished</code></td>
+</tr>
+<tr>
+<td><code>cancel_honoured</code></td>
+<td><code>bool</code></td>
+<td>Whether a checkpoint observed a set token and stopped further work</td>
+<td><code>root_finished</code> for root-local observations, <code>run_finished</code> for the run</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td><code>RunStatus</code></td>
+<td>Terminal status from part 8</td>
+<td><code>run_finished</code></td>
+</tr>
+<tr>
+<td><code>accounting_complete</code></td>
+<td><code>bool</code></td>
+<td>Whether accounting was completed under part 12. On interruption, recorded outcomes are retained and unfinished work may be unaccounted</td>
+<td><code>run_finished</code></td>
+</tr>
+<tr>
+<td><code>finished_at</code></td>
+<td><code>datetime</code></td>
+<td>UTC run finish</td>
+<td><code>run_finished</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>RootCounts</code> is a frozen dataclass with <code>not_ready: bool</code>,
+<code>cancel_honoured: bool</code>, <code>expanded: int | None</code>, and the <code>int</code> fields
+<code>selected</code>, <code>committed</code>, <code>failed</code>, <code>callback_failed</code>, <code>rejected</code>,
+<code>quarantined</code>, <code>deferred</code>, <code>skipped</code>, <code>consumed</code>, and <code>branch_failures</code>.
+<code>RunCounts</code> is a frozen dataclass with the count fields from the schema,
+from <code>discovered</code> through <code>branch_failures</code>, plus <code>observer_errors</code>,
+with the same types. Counts start at zero. A known expansion count
+satisfies <code>expanded &gt;= selected</code>. For a manually constructed plan with
+unknown <code>expanded</code>, the count is None when that plan's expansion is
+included. Each root's expansion contributes once, even when both planning
+and selection report it. Progress includes counts accumulated at emission.
+A root whose expansion did not complete reports <code>expanded=None</code>; a run
+total that includes a <code>None</code> root expansion is <code>None</code>.</p>
+<p>After successful discovery with <code>accounting_complete=True</code>,
+<code>discovered == roots_started + roots_skipped</code>.</p>
+<p><code>RunResult</code> and <code>PluginRunResult</code> add <code>run_record: RunSnapshot</code>, equal to
+the record in <code>run_finished</code>. Each nested <code>RunResult</code> shares its plugin
+invocation's snapshot. <code>run_record.committed</code> is authoritative for the whole
+invocation and may differ from either result's <code>committed</code> count.
+<code>RunResult.committed</code> is root-local. Per root, <code>leaves_consumed = consumed</code>
+and <code>leaves_failed = failed</code>, using that root's <code>RootCounts</code>. The partition
+above replaces the old <code>leaves_consumed + leaves_failed == total</code> invariant.
+<code>RunResult.failures: tuple[CrawlFailure, ...]</code> contains failures for its own
+root. <code>RunResult.record: RecordT | None</code> holds the first expander's record
+when available and is None only when the run stopped before that record was
+produced (part 12).</p>
+<p><code>PluginRunResult.roots: tuple[RootOutcome, ...]</code> lists each successfully
+discovered ref in source order. The frozen <code>RootOutcome</code> has
+<code>index: int</code>, <code>ref: object</code>, <code>status: RootStatus</code>,
+and <code>record: object | None</code>, the first expander's record when available.
+<code>RootStatus</code> is the enum of the <code>RunStatus</code> values plus the root-only value
+<code>skipped</code>, which denotes an unstarted root. <code>top_refs</code> and
+<code>results</code> remain aligned, in source order, for roots that reach the
+existing result-returning path. Every admitted root that is cancelled appears
+in <code>roots</code>, and appears in both <code>results</code> and <code>top_refs</code> only if it produced a
+record. Both compatibility collections omit skipped roots and roots stopped
+by not-ready, including not-ready roots with an adapter record. Both are empty
+on discovery failure. <code>PluginRunResult.committed</code> sums the root-local
+<code>committed</code> counts in <code>results</code>, following the compatibility aggregation rule.
+The other compatibility aggregates also sum over <code>results</code>, and flattened
+compatibility errors preserve their source indices. <code>run_record</code> includes
+accounting for all roots.</p>
+<p>On both result types, <code>leaves_persisted</code> delegates to <code>committed</code>. Access to
+<code>leaves_persisted</code> or the string <code>errors</code> view emits <code>DeprecationWarning</code>.
+Both views remain available for one minor release.</p>
+<h3 id="8-status-and-exit-codes">8. Status and exit codes</h3>
+<p>Apply the first matching row to the run and independently to each started
+root using its local counts and signals. At root scope discovery predicates
+are false, <code>roots_started</code> is 1, and <code>roots_not_ready</code> is 1 if that
+root encountered not-ready, otherwise 0. A stop only affects root status
+if observed while that root is active. Define
+<code>attempted = committed + quarantined + failed + callback_failed</code>. A
+quarantined return is a successful consume.</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">Precedence</th>
+<th>Status</th>
+<th>Condition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">1</td>
+<td><code>failed</code></td>
+<td>Fatal error at this scope under part 11, or explicit close with <code>failed</code>.</td>
+</tr>
+<tr>
+<td style="text-align: right;">2</td>
+<td><code>cancelled</code></td>
+<td>Honoured token at this scope, explicit close with <code>cancelled</code>, or external interruption under part 12.</td>
+</tr>
+<tr>
+<td style="text-align: right;">3</td>
+<td><code>discovery_failed</code></td>
+<td>Discovery raised an <code>Exception</code> under part 11.</td>
+</tr>
+<tr>
+<td style="text-align: right;">4</td>
+<td><code>discovery_empty</code></td>
+<td>Discovery completed with <code>empty_unexplained</code>.</td>
+</tr>
+<tr>
+<td style="text-align: right;">5</td>
+<td><code>failed</code></td>
+<td><code>attempted &gt; 0</code>, <code>failed + callback_failed == attempted</code>, and <code>roots_not_ready == 0</code> (at root scope, the root did not end not-ready).</td>
+</tr>
+<tr>
+<td style="text-align: right;">6</td>
+<td><code>not_ready</code></td>
+<td><code>roots_started &gt; 0</code>, <code>roots_not_ready == roots_started</code>, and <code>committed + quarantined == 0</code>.</td>
+</tr>
+<tr>
+<td style="text-align: right;">7</td>
+<td><code>partial</code></td>
+<td>Any failed leaf, callback failure, branch failure, or not-ready root.</td>
+</tr>
+<tr>
+<td style="text-align: right;">8</td>
+<td><code>done</code></td>
+<td>All remaining cases, including intentional empty discovery.</td>
+</tr>
+</tbody>
+</table>
+<p>This first-match table assigns exactly one status to every combination of
+counts and signals. Rejection contributes to no predicate, and quarantine
+contributes only as a successful consume in <code>attempted</code> and in row 6. The
+<code>roots_not_ready == 0</code> condition in row 5 ensures the count-based failure rule
+(row 5) never reports a sink's retry-later request as <code>failed</code>; a fatal error
+(row 1) still does. A run with zero started roots cannot reach
+<code>not_ready</code>.</p>
+<p><code>RunStatus</code> is an enum whose values are the statuses below. The CLI and
+wrappers use the pure function <code>exit_code_for(status: RunStatus) -&gt; int</code>
+for terminal run outcomes. <code>ladon run</code> and a new
+<code>ladon run-plugin --plugin MODULE:CLASS</code> both map their terminal record
+through <code>exit_code_for</code> for returned records and records attached to
+<code>Exception</code> propagations, as specified in part 10; pre-run errors (specifier, import, instantiation,
+validation) keep exit 1.</p>
+<table>
+<thead>
+<tr>
+<th>Status</th>
+<th style="text-align: right;">Exit</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>done</code></td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td><code>failed</code></td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr>
+<td><code>partial</code></td>
+<td style="text-align: right;">2</td>
+</tr>
+<tr>
+<td><code>discovery_failed</code>, <code>discovery_empty</code></td>
+<td style="text-align: right;">3</td>
+</tr>
+<tr>
+<td><code>cancelled</code></td>
+<td style="text-align: right;">4</td>
+</tr>
+<tr>
+<td><code>not_ready</code></td>
+<td style="text-align: right;">75</td>
+</tr>
+</tbody>
+</table>
+<p>Schedulers and wrappers need stable exit codes and a distinct retry-later
+code, and deployments migrating between engines need comparable codes. The
+retry-later code 75 follows the sysexits <code>EX_TEMPFAIL</code> convention.</p>
+<h3 id="9-leaf-provenance-without-callback-changes">9. Leaf provenance without callback changes</h3>
+<p><code>LeafContext</code> is frozen and created at leaf admission. It holds
+<code>run: RunIdentity</code>, <code>ref: object</code>, <code>parent_ref: object | None</code>,
+<code>root_index: int</code>, <code>leaf_index: int</code>, <code>consume_ms: float | None</code>, and
+<code>callback_ms: float | None</code>. The run attempt is available as <code>run.attempt</code>.
+<code>root_index</code> and <code>leaf_index</code> equal the values on the leaf's <code>leaf_finished</code>
+event. Within one attempt of a run, <code>(root_index, leaf_index)</code> identifies a leaf;
+consumers that store several attempts under one <code>run_id</code> also key on <code>run.attempt</code>.
+Refs are opaque and may repeat, so consumers must not use <code>ref</code> to match data
+captured during consume or callback work with that event.
+Ordinary crawl runners track the
+immediate parent ref during expansion (<code>top_ref</code> for first-level children). Plan execution sets it to None because
+ADR-016's leaf representation omits parents.</p>
+<p>The admission snapshot has both durations set to None. The runner sets it
+in a <code>ContextVar</code> around consume and callback work and resets the token
+in <code>finally</code> on every exit path. <code>ladon.current_leaf()</code> returns None
+outside leaf work. Final durations measured with a monotonic clock appear
+only in the leaf terminal event's separate snapshot, with None for a stage
+that never began. Callback signatures stay the same.</p>
+<p>For a thread-pool handoff, capture <code>contextvars.copy_context()</code> and run the
+work under that copy. An <code>asyncio</code> child task copies context at creation,
+so a task that outlives the callback sees a stale admission snapshot.</p>
+<p>A run-scoped <code>ContextVar</code> is exposed as <code>ladon.current_run() -&gt; RunIdentity | None</code>.
+A fresh telemetry run binds its identity to <code>current_run()</code> before <code>run_started</code>
+and keeps it bound through <code>run_finished</code>. Contextual planning and the later execute or
+close bind the same identity during their respective calls. Context-free planning leaves
+any existing binding in place. The runner resets it in <code>finally</code> on every exit path.
+Resetting the binding restores the previous value in the runner's own execution
+context. A context copied while the run was bound (for example by an <code>asyncio</code> task
+created inside a callback) keeps the run's identity after <code>run_finished</code>.</p>
+<h3 id="10-not-ready-is-control-flow">10. Not-ready is control flow</h3>
+<p>Readiness boundaries and their continuation rules are in part 11. For
+<code>run_crawl</code>, <code>async_run_crawl</code>, and <code>execute_plan*</code>, the runner emits
+<code>run_finished</code> with the status computed by part 8 and then re-raises
+<code>ExpansionNotReadyError</code> with the terminal snapshot as <code>run_record</code>.
+For a not-ready root with committed leaves, the status is <code>partial</code> in
+the absence of a higher-precedence stop. Contextual planning uses the same
+snapshot attachment when it re-raises this exception. When several admitted
+siblings raise not-ready, the re-raised instance is the one that set the soft
+latch first; an exception that set the run-wide stop latch through a fatal
+plugin error takes precedence.</p>
+<p><code>run_plugin</code> and <code>async_run_plugin</code> return their aggregate on the
+not-ready path. The CLI and wrappers derive the exit code exclusively
+from <code>exit_code_for(record.status)</code>, using the result's or exception's
+terminal record as appropriate, for records returned or attached to
+<code>Exception</code>-derived propagations. A non-<code>Exception</code> <code>BaseException</code> keeps
+the interpreter's default exit (130 for Ctrl-C), consistent with part 17.</p>
+<h3 id="11-exception-boundaries-and-async-latches">11. Exception boundaries and async latches</h3>
+<p>The matrix applies to sync and async runners unless a row or note specifies
+a difference. <strong>Changed</strong> marks behavior that differs from the current
+implementation. Telemetry fields and counters are additions. “Part 8”
+in the status column means the accumulated counts and signals determine
+status. Use part 6's category rule wherever a diagnostic is emitted.
+In the consume rows, the fatal tuple is <code>AssetDownloadError</code>,
+<code>PartialExpansionError</code>, and <code>ChildListUnavailableError</code>.
+<code>ExpansionNotReadyError</code> leaves <code>FATAL_PLUGIN_ERRORS</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Boundary and exception</th>
+<th>Event and classification</th>
+<th>Counter or signal</th>
+<th>Continuation</th>
+<th>Root / run status</th>
+<th>Propagates?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Discovery call or materialisation, any <code>Exception</code></td>
+<td><code>discovery_failed</code>, discover, part 6 category</td>
+<td><code>discovered</code> retains yielded count</td>
+<td>Stop run</td>
+<td>No root / part 8 discovery predicate</td>
+<td><strong>Changed:</strong> no, return aggregate</td>
+</tr>
+<tr>
+<td>First expander, any <code>Exception</code> except not-ready</td>
+<td><code>failure</code>, expand, part 6 category</td>
+<td>Fatal signal; no leaf or branch increment</td>
+<td>Stop run</td>
+<td><code>failed</code> / <code>failed</code></td>
+<td>Yes, original type, including ordinary exceptions and both child-list errors</td>
+</tr>
+<tr>
+<td>Later expander, <code>PartialExpansionError</code> or <code>ChildListUnavailableError</code></td>
+<td><code>failure</code>, expand, <code>crawler_structural</code></td>
+<td><code>branch_failures</code></td>
+<td>Continue with other branches</td>
+<td>Part 8 / part 8</td>
+<td>No</td>
+</tr>
+<tr>
+<td>Later expander, other <code>Exception</code> except not-ready</td>
+<td><code>failure</code>, expand, part 6 category</td>
+<td>Fatal signal; no leaf or branch increment</td>
+<td>Stop run</td>
+<td><code>failed</code> / <code>failed</code></td>
+<td>Yes, original type</td>
+</tr>
+<tr>
+<td>Any expander, <code>ExpansionNotReadyError</code></td>
+<td>Root finish under catalogue; no diagnostic failure</td>
+<td>Root not-ready signal</td>
+<td>Stop root</td>
+<td>Part 8 / part 8</td>
+<td><strong>Changed:</strong> plugin runners continue with later roots; crawl and planning propagate original type</td>
+</tr>
+<tr>
+<td>Consume, fatal tuple</td>
+<td><code>failure</code>, consume, part 6 category; leaf terminal event</td>
+<td><strong>Changed:</strong> increment <code>failed</code> and set fatal signal before queued leaves count as <code>skipped</code></td>
+<td>Stop run; already-admitted leaves finish</td>
+<td><code>failed</code> / <code>failed</code></td>
+<td>Yes, original type; async ordering below</td>
+</tr>
+<tr>
+<td>Consume, <code>ExpansionNotReadyError</code></td>
+<td><strong>Changed:</strong> leaf terminal event</td>
+<td><code>deferred</code>, root not-ready signal</td>
+<td><strong>Changed:</strong> stop root; already-admitted leaves finish</td>
+<td>Part 8 / part 8</td>
+<td><strong>Changed:</strong> plugin runners continue with later roots; crawl and execute propagate original type</td>
+</tr>
+<tr>
+<td>Consume, <code>LeafRejected</code></td>
+<td><strong>Changed:</strong> leaf terminal event with reason; no diagnostic failure</td>
+<td><code>rejected</code></td>
+<td>Continue</td>
+<td>Part 8 / part 8</td>
+<td>No</td>
+</tr>
+<tr>
+<td>Consume, other <code>Exception</code>, including <code>LeafUnavailableError</code></td>
+<td><code>failure</code>, consume, part 6 category; leaf terminal event</td>
+<td><code>failed</code></td>
+<td>Continue</td>
+<td>Part 8 / part 8</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>on_leaf</code> or <code>on_planned_leaf</code>, any <code>Exception</code></td>
+<td><code>failure</code>, callback, part 6 category; leaf terminal event</td>
+<td><code>callback_failed</code></td>
+<td>Continue</td>
+<td>Part 8 / part 8</td>
+<td>No</td>
+</tr>
+<tr>
+<td>Plan <code>on_progress</code>, any <code>Exception</code></td>
+<td>Existing warning</td>
+<td>None</td>
+<td>Continue</td>
+<td>Part 8 / part 8</td>
+<td>No</td>
+</tr>
+<tr>
+<td>Runner validation, <code>ValueError</code> or <code>TypeError</code></td>
+<td>None</td>
+<td>None</td>
+<td>Reject call before starting or claiming a run</td>
+<td>No new status</td>
+<td>Yes, original validation type</td>
+</tr>
+<tr>
+<td>Observer, any <code>Exception</code></td>
+<td>Warning once per event type per run; no diagnostic event</td>
+<td><code>observer_errors</code> subject to part 4 cutoff</td>
+<td>Continue</td>
+<td>Unaffected</td>
+<td>No</td>
+</tr>
+<tr>
+<td>Any boundary, non-<code>Exception</code> <code>BaseException</code>, including one escaping the async worker boundary defined below</td>
+<td>Best-effort finalization under part 12</td>
+<td>Set <code>accounting_complete=False</code> and preserve recorded terminal outcomes. Unfinished work may be unaccounted. An interruption delivering <code>run_finished</code> attaches the snapshot being delivered unchanged. Within the async worker boundary, set the run-wide stop latch before releasing the slot. The interruption alone supplies no fatal signal</td>
+<td><strong>Changed for async leaf-worker interruptions.</strong> Stop the run and close admission. Today, queued siblings can still enter <code>consume()</code> after a worker reports an interruption. Queued leaves denied by the latch count as <code>skipped</code> when accounted for</td>
+<td>Part 8 / part 8</td>
+<td>Yes, original type</td>
+</tr>
+</tbody>
+</table>
+<p>Validation includes a missing expander chain for crawl or planning, invalid
+configuration, and <code>execute_plan</code> rejecting an async <code>on_progress</code>
+callable. Plugin runners validate the expander chain before discovery
+(<strong>changed</strong>, previously validated when a discovered root entered crawl).
+Plan lifecycle validation is in part 13. A quarantined return is a successful
+consume governed by the partition in part 7.</p>
+<p>Async discovery awaits the source and materialises its result synchronously.
+Async expansion awaits each expander. The async worker boundary is the entire
+semaphore-held operation, including observer delivery and accounting for that
+leaf. Leaf work uses two independent latches:</p>
+<ul>
+<li>A run-wide stop latch is set by the first fatal plugin error or by any
+  non-<code>Exception</code> <code>BaseException</code> escaping the async worker boundary. Either
+  closes admission.</li>
+<li>A per-root soft latch is set when a sink raises not-ready and resets
+  before the next root starts.</li>
+</ul>
+<p>The worker updates the outcome and sets the applicable latch before releasing
+its semaphore slot. A queued worker checks both latches after acquiring a
+slot and before <code>consume()</code>. Denied leaves become <code>skipped</code>; admitted
+siblings that raise not-ready each count as <code>deferred</code>. A fatal error from
+an admitted sibling sets the run-wide stop latch even after the soft latch was set.
+Every non-<code>Exception</code> <code>BaseException</code> escaping the async worker boundary
+sets the run-wide stop latch before the slot is released. Already-recorded
+terminal outcomes are preserved. Unfinished work falls under incomplete
+accounting (part 12). Setting the latch for interruption alone supplies no
+fatal signal. Apply row 1 of part 8 if it independently matches at the
+relevant scope. The run-wide stop latch never resets. Sync runners apply the
+same stop rules without queued workers.</p>
+<p>After accounting, async runners re-raise the exception that first set the
+run-wide stop latch for a fatal plugin error (<strong>changed</strong> from the current input-order scan). A non-<code>Exception</code>
+<code>BaseException</code> retains propagation priority over every <code>Exception</code>.
+The matrix and part 8 govern finalization and status. Propagated runner
+exceptions after run start carry the terminal snapshot as <code>run_record</code>
+when finalization can produce one.</p>
+<h3 id="12-cooperative-cancellation-and-incomplete-accounting">12. Cooperative cancellation and incomplete accounting</h3>
+<p><code>CancellationToken</code> provides thread-safe <code>cancel()</code> and <code>cancelled</code>.
+Core checks it at these exact checkpoints.</p>
+<ol>
+<li>Before discovery.</li>
+<li>Before planning or implicit expansion.</li>
+<li>After discovery materialisation.</li>
+<li>After expansion.</li>
+<li>At each root admission.</li>
+<li>At each leaf admission. Async workers check after acquiring the
+   semaphore slot and before <code>consume()</code>, alongside the latches.</li>
+</ol>
+<p>Checkpoints apply only to phases the invocation reaches. The post-phase
+checks run after either normal completion or an <code>Exception</code> from the phase,
+before acting on its outcome. An observed token stops further admission, even when no work remains,
+sets <code>cancel_honoured=True</code>, and leaves already-admitted leaves to finish.
+Selected leaves denied admission are terminal <code>skipped</code>; known roots
+denied admission contribute to <code>roots_skipped</code> under part 7. A token set
+after final admission affects status only if a checkpoint remains and
+observes it. Otherwise <code>cancel_honoured=False</code> and natural status applies.
+Part 8 assigns exit 4 when cancellation wins and gives fatal errors
+precedence. Core supplies the checkpoints; callers own the trigger.</p>
+<p>At checkpoint 6 the order is: run-wide stop latch, then per-root soft
+latch, then token. A leaf denied by a latch is not an observation of the
+token. In sync runners, the leaves remaining after a root's not-ready stop
+are denied by the soft latch without a token check.</p>
+<p>A cooperative stop returns normally unless an independent exception must
+propagate under part 11. Direct crawl or plan execution returns
+a <code>RunResult</code> with the first expander's record when available, including a
+record supplied by an existing plan. Cancellation before the first expander
+produces a record returns <code>record=None</code>. Plugin runners return their aggregate
+with the cancelled-root membership defined in part 7. Contextual planning
+returns the terminal plan defined in part 13.</p>
+<p>Async internal task stops count as denied admission even if the runner uses
+task cancellation internally. Incomplete accounting is reserved for external
+non-<code>Exception</code> <code>BaseException</code> signals, including <code>KeyboardInterrupt</code>,
+<code>SystemExit</code>, external <code>asyncio.CancelledError</code>, or an observer raising
+such an exception. Then <code>accounting_complete=False</code>, observed counts are
+lower bounds, and unfinished leaves may be unaccounted. Finalization and
+its events are best-effort; status still follows part 8. If delivering
+<code>run_finished</code> itself raises such an exception, the snapshot attached to the
+propagated exception as <code>run_record</code> is the snapshot that was being
+delivered, unchanged. It cannot reflect an interruption in its own delivery,
+and the runner makes no second finish attempt.</p>
+<p>Entry order for plugin runs (<code>run_plugin*</code>) is: <code>run_started</code>, checkpoint 1,
+discovery, checkpoint 3, then per root checkpoint 5 (if denied, the root
+counts in <code>roots_skipped</code> and emits no root events), <code>root_started</code>,
+checkpoint 2, expansion, checkpoint 4, and leaf admission (checkpoint 6).
+A direct crawl starts with <code>run_started</code> and checkpoint 5. If
+admission is denied, it emits no root events. If admitted, it follows the plugin root
+sequence from <code>root_started</code>. <code>plan_crawl*</code> with a context emits
+<code>run_started</code>, checkpoint 5, <code>root_started</code>, checkpoint 2, expansion,
+<code>planning_completed(expanded)</code>, and checkpoint 4; it has no discovery and so
+no checkpoints 1 and 3. <code>execute_plan*</code> for a contextual plan resumes the
+root admitted at planning and skips checkpoints 2, 4 and 5 (no repeated root
+admission or expansion), going straight to leaf admission (checkpoint 6). Executing a context-free plan starts a fresh run with the
+supplied context or a generated identity. After <code>run_started</code> and checkpoint 5, an
+admitted root emits <code>root_started</code>, replays any expansion failures, and emits
+<code>leaf_phase_started</code> before leaf admission at checkpoint 6. Cooperative
+cancellation does not interrupt expansion mid-root.</p>
+<h3 id="13-plan-and-execute-as-one-run">13. Plan and execute as one run</h3>
+<p>A plan created by <code>plan_crawl*</code> with a context owns a shared lifecycle.
+It is a private <code>CrawlPlan</code> field declared with <code>compare=False, repr=False</code>
+and carried by <code>dataclasses.replace</code>, <code>excluding()</code> and <code>limited_to()</code>, so
+every family member references the same object. It holds the bound context,
+counters, root state, sequencer, and the planning plugin's <code>name</code> and
+<code>getattr(plugin, "version", None)</code> value. <code>execute_plan*</code>
+raises <code>ValueError</code> before claiming or emitting for a plan whose <code>context</code>
+is set but which has no lifecycle (that is, a hand-built plan). A plan
+carrying a lifecycle is contextual regardless of its <code>context</code> value;
+<code>execute_plan*</code> rejects with <code>ValueError</code>, before claiming or emitting, a
+plan whose lifecycle and <code>context</code> disagree (including <code>context=None</code>).
+<code>execute_plan*</code> first validates the plan's lifecycle and context metadata,
+including whether <code>plan.context</code> is the lifecycle's bound context object. It
+then checks whether the lifecycle is already claimed, then runs the remaining
+preflight checks before atomically taking the claim. One
+<code>execute_plan*</code> call or <code>plan.close(status=...)</code> may claim its terminal
+transition. The check-and-mark is atomic, and in async execution happens
+before the first <code>await</code>. The first valid caller wins and keeps the claim
+even if execution raises. Once the lifecycle and context metadata have been validated, every later execute or close on any family
+member raises <code>PlanAlreadyExecutedError(ValueError)</code> with no emission, even if
+its remaining preflight checks (such as plugin matching) would fail.
+For an open contextual plan, <code>execute_plan*</code> raises <code>ValueError</code> before
+claiming or emitting if the supplied context is a different object or the
+execution plugin's <code>name</code> or <code>getattr(plugin, "version", None)</code> value differs
+from the captured value. A fresh plugin instance with equal name and version
+is allowed. Omitting <code>context=</code> or passing the identical object uses the
+bound context.</p>
+<p><code>plan.close(status=...)</code> accepts only <code>cancelled</code> and <code>failed</code> for an
+open contextual plan. These represent deliberate abandonment and caller-known
+failure, respectively. It finalizes under part 8 by emitting <code>root_finished</code>
+then <code>run_finished</code> (the status rows apply at root scope too), with
+<code>accounting_complete=True</code> under ordinary delivery. No leaves are
+selected. Closing a context-free plan or supplying another status raises
+<code>ValueError</code>. An unexecuted, unclosed contextual plan leaves an open run.
+An external store detects it by the missing <code>run_finished</code> and heartbeat
+silence, as it would a crashed run.</p>
+<p>A context-free plan is reusable. Each execution starts a fresh run using
+the supplied execution context or a generated identity. Context-free planning
+emits no events. Its exceptions propagate unchanged.</p>
+<p><code>CrawlPlan</code> gains defaulted metadata for <code>context</code>, <code>top_ref</code>,
+<code>expanded: int | None</code> (None when unknown), and
+<code>failures: tuple[CrawlFailure, ...]</code>. Filtering preserves this metadata.
+<code>CrawlPlan.record</code> allows None for terminal plans stopped before expansion.
+Each structured plan failure must have <code>stage="expand"</code> and
+<code>branch_isolated=True</code>. Execution preflight rejects any other structured
+failure with <code>ValueError</code> before claiming the plan or emitting events.
+Structured planning failures retain their original timestamps.</p>
+<p><code>errors</code> remains a deprecated constructor field. Reading it emits
+<code>DeprecationWarning</code>. A legacy plan with <code>errors</code> and empty <code>failures</code>
+contributes one <code>CrawlFailure</code> per string, in order, with <code>stage="expand"</code>,
+<code>reason_category="crawler_structural"</code>, <code>branch_isolated=True</code>, <code>ref=None</code>,
+<code>parent_ref=None</code>, <code>retryable=False</code>, <code>exc_type="LegacyExpansionError"</code>, and
+the original string as <code>message</code>. Every conversion uses the executing run's
+UTC <code>run_started.started_at</code> as <code>ts</code>. This yields <code>partial</code> under part 8 when
+no higher rule applies. When both fields are populated, <code>failures</code> is
+authoritative for accounting and <code>errors</code> contributes no duplicate failures.
+Legacy strings remain available in compatibility output.</p>
+<h4 id="event-order">Event order</h4>
+<p>The following sequences show emission order on each path. Within a leaf
+phase, a diagnostic from a leaf precedes its <code>leaf_finished</code>, and
+<code>progress</code>, when due, follows the terminal event that triggered it.
+Concurrent leaves may interleave. The catalogue governs optional phases and
+best-effort finalization.</p>
+<ol>
+<li><strong>Direct crawl or plugin run.</strong> <code>run_started</code> → discovery event for
+   plugin runs that enter discovery → for each admitted root,
+   <code>root_started</code> → expansion <code>failure</code> events, if any →
+   <code>leaf_phase_started</code> if the leaf phase is reached → leaf events →
+   <code>root_finished</code> → after the last root, <code>run_finished</code>. The direct
+   single-root crawl uses the same root sequence without discovery.</li>
+<li><strong>Contextual plan then execute.</strong> Planning emits <code>run_started</code> →
+   <code>root_started</code> → expansion <code>failure</code> events, if any →
+   <code>planning_completed</code>. Execution continues with <code>leaf_phase_started</code>
+   → leaf events → <code>root_finished</code> → <code>run_finished</code>. The contextual
+   root was admitted at planning time. The leaf phase fixes <code>selected</code>
+   after filtering the chosen variant by <code>excluding()</code>, <code>limited_to()</code>,
+   and the execution <code>leaf_limit</code>.</li>
+<li><strong>Context-free plan executed with a context.</strong> <code>run_started</code> →
+   <code>root_started</code> → replayed expansion <code>failure</code> events, if any →
+   <code>leaf_phase_started</code> → leaf events → <code>root_finished</code> →
+   <code>run_finished</code>. Execution without an explicit context uses the same
+   sequence. The run emits no <code>planning_completed</code>.</li>
+<li><strong>Planning that raises.</strong> After validation, contextual planning emits
+   <code>run_started</code> → <code>root_started</code> if admitted → any expansion
+   <code>failure</code> events from the matrix → <code>root_finished</code> if started →
+   <code>run_finished</code> → propagation. A raise during expansion omits
+   <code>planning_completed</code>. Preflight rejection and context-free planning
+   emit nothing. A cooperative stop during contextual planning finalizes
+   the run through the same root and run finish events and returns a
+   terminal, already finished plan with empty <code>leaves</code> and the terminal
+   snapshot as <code>run_record</code>. Executing it raises <code>PlanAlreadyExecutedError</code>.
+   A stop at checkpoint 5 emits only <code>run_started</code> and <code>run_finished</code>.
+   A stop at checkpoint 2 also emits <code>root_started</code> and <code>root_finished</code>.
+   At either checkpoint the plan has <code>record=None</code> and omits
+   <code>planning_completed</code>. When checkpoint 4 observes the token after
+   successful expansion, the plan retains the first expander's record and
+   <code>planning_completed</code> precedes <code>root_finished</code> and <code>run_finished</code>.</li>
+<li><strong>Contextual plan closed without execution.</strong> The planning prefix from
+   sequence 2 is followed by <code>root_finished</code> and <code>run_finished</code> from
+   <code>close()</code>. No leaf phase starts.</li>
+</ol>
+<p>Expansion diagnostics always follow <code>root_started</code>, including diagnostics
+replayed from a plan. At a stop before selection the remaining leaf-phase
+events are omitted. At a stop after selection, the partition accounts for
+denied leaf admissions. The expansion count for an admitted, context-free
+plan is available even if a stop bypasses its leaf phase.</p>
+<h3 id="14-progress-and-heartbeat">14. Progress and heartbeat</h3>
+<p><code>RunConfig.heartbeat_interval_s: float | None = 30.0</code> uses a monotonic
+clock. <code>RunConfig.heartbeat_every_leaves: int | None = 100</code> counts newly
+terminal leaves. Each threshold is positive when enabled, and None disables
+it. At leaf-terminal checkpoints only, emit <code>progress</code> if either enabled
+threshold has elapsed or been reached since the last emitted progress
+snapshot, or since run start if there has been none. Emission resets both
+thresholds. A snapshot holds current cumulative run counts (part 7).
+Existing plan <code>on_progress</code> callbacks are independent and unchanged.</p>
+<p>There is no timer thread or guaranteed maximum gap between events.
+Consumers set their own stall threshold because a single leaf can take
+longer than the configured interval.</p>
+<h3 id="15-field-mapping">15. Field mapping</h3>
+<p>The consumer maps the Python records and events to its own representation,
+such as a relational run ledger.</p>
+<h3 id="16-amendments-to-earlier-decisions">16. Amendments to earlier decisions</h3>
+<ul>
+<li><strong>ADR-004</strong> has three rules superseded here. Parts 10 and 11 replace the
+  globally premature <code>ExpansionNotReadyError</code> rule for expanders and sinks
+  with root-local stopping and continuation in plugin runs. Direct crawls,
+  planning, and plan execution retain propagation for raised not-ready
+  exceptions. Part 5 and the protocol amendment below replace
+  the <code>Sequence</code> discovery return contract. Part 7 replaces the unconditional
+  callback after every successful consume by bypassing it for a quarantined
+  return. The remaining ADR-004 rules stand, including expansion isolation
+  and per-root limits.</li>
+<li><strong>ADR-005</strong> retains the <code>Sink.consume(ref, client)</code> arguments and
+  construction-time storage injection. Its signature-stability constraint
+  permits the return-type widening below.</li>
+<li><strong>ADR-006</strong> retains its mutable audit <code>RunRecord</code>, <code>Repository</code>, and
+  <code>RunAudit</code> APIs, except that <code>RunRecord.status</code> widens to the <code>RunStatus</code>
+  values plus <code>running</code>. Part 7 defines the telemetry snapshot. ADR-017
+  supplies the event-emission half of ADR-006's deferred Option C; queueing
+  and persistence stay outside core.</li>
+<li><strong>ADR-009</strong> derives only run-level and leaf-level metrics from run events.
+  HTTP request count and duration remain at ADR-009's HTTP client boundary.
+  Runner log records take the run ID from <code>current_run()</code>.
+  <code>DecisionEvent.run_id</code> uses the explicit resolver ID when non-empty and
+  otherwise follows the <code>resolve_multi()</code> fallback below. ADR-017 amends ADR-009's signature constraint to permit
+  optional keyword-only <code>context=</code> on the entry points in part 1 and the Sink
+  return-type widening below. Existing positional parameters and callback
+  signatures are preserved.</li>
+<li><strong>ADR-015</strong> amends <code>Source.discover()</code> and <code>AsyncSource.discover()</code>. Both
+  are currently typed to return <code>Sequence</code>, although the runners already
+  accept any iterable at runtime. This ADR widens the return type to
+  <code>Iterable[RefT] | EmptyDiscovery</code> for both protocols. As today, the awaited async
+  method may return a lazy synchronous iterable, which the runner
+  materialises synchronously. An async iterable is outside that return
+  contract. Both Sink protocols widen their result to
+  <code>RecordT | Quarantined[RecordT]</code>. The covariance of <code>Quarantined</code> preserves
+  the covariance of the Sink result.</li>
+<li><strong>ADR-016</strong> adds plan metadata and lifecycle semantics in part 13 while
+  retaining the leaf representation and callback contract.</li>
+</ul>
+<p>Field-level resolution outcomes are deferred to a follow-up ADR.
+<code>resolve_multi()</code> keeps its signature; when <code>run_id</code> is empty it uses
+<code>current_run().run_id</code> if <code>current_run()</code> returns an identity, otherwise a fresh
+UUID.</p>
+<h4 id="public-names">Public names</h4>
+<p><code>ladon.run</code> exports <code>RunContext</code>, <code>RunIdentity</code>, <code>RunObserver</code>, <code>RunEvent</code>,
+<code>RunSnapshot</code>, <code>RunStatus</code>, <code>RootOutcome</code>, <code>RootStatus</code>, <code>RootCounts</code>,
+<code>RunCounts</code>, <code>LeafContext</code>, <code>LeafOutcome</code>, <code>CrawlFailure</code>, <code>EmptyDiscovery</code>,
+<code>LeafRejected</code>, <code>Quarantined</code>, <code>InputDataError</code>, <code>PlanAlreadyExecutedError</code>,
+<code>CancellationToken</code>, <code>current_leaf</code>, <code>current_run</code>, and <code>exit_code_for</code>. It also exports
+every concrete event class. The class name is the CamelCase of its event
+type with an <code>Event</code> suffix (for example, <code>RunStartedEvent</code> and
+<code>LeafFinishedEvent</code>). All of these names are re-exported from <code>ladon</code> and
+listed in <code>ladon.__all__</code>. <code>LeafRejected</code> and <code>InputDataError</code> directly
+subclass <code>Exception</code>.</p>
+<h3 id="17-breaking-changes">17. Breaking changes</h3>
+<p>These changes ship in v0.4.0, the minor-release breaking-change boundary
+under SemVer 0.x.</p>
+<ul>
+<li><code>not_ready</code> moves from exit 3 to exit 75.</li>
+<li>Total leaf failure moves from exit 2 to exit 1 when part 8 reaches the
+  count-based failure rule.</li>
+<li>Unexplained empty discovery changes from success (exit 0) to
+  <code>discovery_empty</code> (exit 3).</li>
+<li>Both plugin runners return on discovery failure and continue past a
+  not-ready root, subject to the stop rules in part 11.</li>
+<li>Async fatal exception selection follows the latch ordering in part 11.</li>
+<li><code>Source.discover()</code> and <code>AsyncSource.discover()</code> widen their return type
+  from <code>Sequence</code> to <code>Iterable[RefT] | EmptyDiscovery</code>. This is a typing-level
+  break for direct callers of <code>discover()</code>.</li>
+<li><code>Sink.consume()</code> and <code>AsyncSink.consume()</code> widen their return type to
+  <code>RecordT | Quarantined[RecordT]</code>. Direct callers must narrow the union
+  before using the return value as a record.</li>
+<li><code>RunResult.record</code> widens to <code>RecordT | None</code> for cooperative cancellation
+  before a record exists. <code>CrawlPlan.record</code> also allows None for terminal
+  contextual plans cancelled before expansion.</li>
+<li>An interruption in an async leaf worker now closes admission for queued
+  leaves.</li>
+<li>Ctrl-C (<code>KeyboardInterrupt</code>) during a run is incomplete accounting under
+  part 12, not a cooperative cancellation. The CLI's exit for an interrupted
+  run is the interpreter default (130) and is unchanged.</li>
+<li>The <code>leaves_persisted</code> and string <code>errors</code> compatibility views emit
+  <code>DeprecationWarning</code> on access and remain available for one minor release.</li>
+</ul>
+<h3 id="consequences">Consequences</h3>
+<ul>
+<li><strong>Good</strong>: Every record can be correlated with its ref, run, and attempt
+  without adapter callback changes.</li>
+<li><strong>Good</strong>: Consumers can distinguish unexplained empty discovery from a
+  successful run with no work.</li>
+<li><strong>Good</strong>: Unclassified failures take the conservative structural category.</li>
+<li><strong>Good</strong>: Live progress, heartbeat detection, and safe cooperative stopping
+  are possible without core knowing about deployment infrastructure.</li>
+<li><strong>Good</strong>: One not-ready root no longer discards the rest of a plugin run.</li>
+<li><strong>Good</strong>: A fatal async leaf stops queued leaves from calling <code>consume()</code>.</li>
+<li><strong>Good</strong>: One exit-code mapping keeps wrappers and the CLI consistent.</li>
+<li><strong>Good</strong>: Core retains no database, telemetry SDK, exporter, or delivery
+  dependency.</li>
+<li><strong>Bad</strong>: v0.4.0 carries the breaking changes listed in part 17.</li>
+<li><strong>Bad</strong>: <code>ContextVar</code> provenance is implicit. A callback that hands work to
+  its own thread pool must copy the context explicitly.</li>
+<li><strong>Bad</strong>: A synchronous observer runs on the hot path, so a slow observer can
+  slow the crawl despite the non-blocking contract.</li>
+<li><strong>Bad</strong>: <code>leaf_finished</code> may carry a large record.
+  Retention, sampling, and buffering are observer responsibilities, and
+  careless implementations can consume excessive memory.</li>
+<li><strong>Bad</strong>: Heartbeats are opportunity-based, so a single long <code>consume()</code>
+  produces silence that a consumer cannot distinguish from a hang without its
+  own policy.</li>
+</ul>
+<h3 id="confirmation">Confirmation</h3>
+<p>Implementation tests tracked by issues #191 through #198 must reconstruct
+the terminal snapshot from events for each status and verify the leaf
+partition in sync, async, and plan/execute paths. Cover these cases.</p>
+<ul>
+<li>All precedence rules, including cancellation with total attempted-leaf
+  failure yielding <code>cancelled</code> and fatal with cancellation yielding
+  <code>failed</code>. Check mixed readiness, committed leaves on a not-ready root,
+  zero started roots, and neutral rejected leaves, and quarantined leaves counting as
+  successful consumes for rows 5 and 6. 500 quarantined leaves plus 1 failed
+  leaf yields <code>partial</code>. A failed leaf
+  followed by a not-ready leaf in a single-root run yields <code>not_ready</code>.</li>
+<li>Contextual plan families share one claim. A second execute raises with
+  no events. Closing an abandoned plan emits exactly one <code>run_finished</code>
+  and prevents later execution through any variant. A different context
+  object, a different plugin name, or a different plugin version each raises
+  <code>ValueError</code> without emission or a claim. A fresh instance with equal name
+  and version can then execute and claim the plan.</li>
+<li>Cooperative cancellation at checkpoint 5 returns <code>record=None</code> for a
+  direct crawl and emits <code>run_finished(cancelled)</code> without root events.
+  At checkpoint 2 it returns <code>record=None</code> and also emits <code>root_started</code>
+  and <code>root_finished(cancelled)</code>. In both cases contextual planning returns
+  an already finished plan with <code>record=None</code> and empty <code>leaves</code>, and later
+  execution raises <code>PlanAlreadyExecutedError</code> without emission. In plugin
+  runs a root denied at checkpoint 5 is skipped, and a root cancelled at
+  checkpoint 2 appears in <code>roots</code> as cancelled with no record and is absent
+  from both <code>results</code> and <code>top_refs</code>. A root cancelled after successful
+  expansion retains its record and appears in both aligned collections.</li>
+<li>All five event sequences in part 13, with contiguous <code>seq</code>, stable identity,
+  and final selection published only at leaf-phase entry.</li>
+<li>Both async latches at concurrency 1. A fatal first leaf is failed before
+  queued leaves become skipped. A not-ready first leaf is deferred, queued
+  leaves of that root are skipped, and the next root can run.</li>
+<li>At concurrency 1, an observer raising <code>KeyboardInterrupt</code> during the first
+  <code>leaf_finished</code> closes admission before the worker releases its slot.
+  The first terminal outcome is retained, no queued leaf enters <code>consume()</code>,
+  and best-effort finalization reports <code>accounting_complete=False</code> before
+  propagation.</li>
+<li>A not-ready leaf followed by a set token, in sync and async, produces the
+  same status (<code>not_ready</code> for a single-root run with no commits).
+  Specifically, select two leaves, use async concurrency 1, and set the token
+  when observing the first leaf's <code>leaf_finished</code> with <code>outcome="deferred"</code>. The second leaf is <code>skipped</code>,
+  <code>cancel_honoured=False</code>, and the terminal status is <code>not_ready</code> in both
+  modes.</li>
+<li>A legacy errors-only plan with successful leaves remains <code>partial</code>.</li>
+<li>Callback isolation for <code>AssetDownloadError</code>, and observer exception
+  isolation with unchanged run status and one warning per event type.</li>
+<li>Discovery yielding refs and then raising preserves the yielded count,
+  discards those refs, and returns <code>discovery_failed</code>.</li>
+<li>Incomplete accounting for external interruption and normal accounting for
+  internally denied async work.</li>
+</ul>
+<h2 id="pros-and-cons-of-the-options">Pros and Cons of the Options</h2>
+<h3 id="a-opentelemetry-as-the-contract">A — OpenTelemetry as the contract</h3>
+<p>Emit spans and metrics using OpenTelemetry conventions, then derive run
+history from those signals.</p>
+<ul>
+<li><strong>Good</strong>, because OpenTelemetry has an established ecosystem and existing
+  exporters.</li>
+<li><strong>Good</strong>, because distributed tracing would be available through the same
+  instrumentation.</li>
+<li><strong>Bad</strong>, because spans may be sampled or delivered best-effort, while a run
+  ledger requires every run, including incomplete ones.</li>
+<li><strong>Bad</strong>, because OpenTelemetry has no native semantics for intentional empty
+  discovery, failure categories, leaf partitions, or this exit-code contract.
+  Those would still be Ladon-specific attributes.</li>
+<li><strong>Bad</strong>, because making it the contract would add an OpenTelemetry API
+  dependency to contracts-only core, contrary to ADR-006.</li>
+</ul>
+<p>OpenTelemetry remains possible as an exporter behind <code>RunObserver</code>; it is not
+the source of truth.</p>
+<h3 id="b-return-value-only">B — Return-value only</h3>
+<p>Enrich the public results, keep the runner silent, and let callers
+persist the result after return.</p>
+<ul>
+<li><strong>Good</strong>, because it is the smallest API addition and resembles ADR-006's
+  caller-driven <code>RunAudit</code> flow.</li>
+<li><strong>Good</strong>, because it requires no observer protocol.</li>
+<li><strong>Bad</strong>, because a result exists only if the process returns. Abrupt
+  termination and stalled work produce neither a finish record nor progress.</li>
+<li><strong>Bad</strong>, because a live operator view and cooperative stop both require
+  information from inside the loop.</li>
+<li><strong>Bad</strong>, because per-leaf provenance would still require a hook or callback
+  signature changes.</li>
+</ul>
+<h3 id="c-versioned-event-envelope-via-a-synchronous-observer">C — Versioned event envelope via a synchronous observer</h3>
+<ul>
+<li><strong>Good</strong>, because start, progress, failure, leaf, and finish events form a
+  complete reconstruction contract without requiring core persistence.</li>
+<li><strong>Good</strong>, because the no-op default keeps ordinary library use lightweight.</li>
+<li><strong>Good</strong>, because one synchronous protocol serves both sync and async
+  runners.</li>
+<li><strong>Neutral</strong>, because consumers needing durable delivery must implement
+  buffering outside core.</li>
+<li><strong>Bad</strong>, because observer calls add hot-path work and malformed observers
+  require isolation and error accounting.</li>
+</ul>
+<h3 id="d-core-owned-persistence">D — Core-owned persistence</h3>
+<p>Ship a store, schema, migrations, and direct writes from Ladon core.</p>
+<ul>
+<li><strong>Good</strong>, because adapter authors would need little integration work.</li>
+<li><strong>Good</strong>, because core could enforce one durable representation directly.</li>
+<li><strong>Bad</strong>, because it breaks ADR-006's contracts-only boundary.</li>
+<li><strong>Bad</strong>, because deployments could end up with a second authoritative run
+  database.</li>
+<li><strong>Bad</strong>, because core releases would become coupled to database migrations.</li>
+</ul>
+<p>Storage belongs behind an extension boundary so deployments can replace it
+without a core release. Which extension package owns storage and exporters is
+a separate decision that has not yet been written.</p>
+<h2 id="more-information">More Information</h2>
+<p>Tracking issue: <a href="https://github.com/MoonyFringers/ladon/issues/189">#189</a>.</p>
+<p>Implementation is split across
+<a href="https://github.com/MoonyFringers/ladon/issues/191">#191</a>,
+<a href="https://github.com/MoonyFringers/ladon/issues/192">#192</a>,
+<a href="https://github.com/MoonyFringers/ladon/issues/193">#193</a>,
+<a href="https://github.com/MoonyFringers/ladon/issues/194">#194</a>,
+<a href="https://github.com/MoonyFringers/ladon/issues/195">#195</a>,
+<a href="https://github.com/MoonyFringers/ladon/issues/196">#196</a>,
+<a href="https://github.com/MoonyFringers/ladon/issues/197">#197</a>,
+and <a href="https://github.com/MoonyFringers/ladon/issues/198">#198</a>.
+Related work includes opt-in retries in
+<a href="https://github.com/MoonyFringers/ladon/issues/199">#199</a> and atomic expansion in
+<a href="https://github.com/MoonyFringers/ladon/issues/200">#200</a>.
+The structured resolution work in
+<a href="https://github.com/MoonyFringers/ladon/issues/201">#201</a> and per-asset
+accounting in <a href="https://github.com/MoonyFringers/ladon/issues/202">#202</a>
+depend on follow-up ADR work. The leaf partition remains in part 7.</p>
+<p>Per-asset outcome accounting is deferred to a follow-up ADR that must keep
+storage and deduplication decisions with the plugin (ADR-005). Until then,
+an <code>AssetDownloadError</code> escaping <code>consume()</code> follows the consume row of
+the exception-boundary matrix.</p>
+<p>Open questions:</p>
+<ul>
+<li>Should <code>exit_code_for</code> distinguish 100% leaf failure from a fatal exception,
+  although both currently map to 1, or are <code>RunStatus</code> and structured failures
+  sufficient? The proposal is that they are sufficient.</li>
+<li>Should consumer-specific label keys be namespaced to keep core free of
+  deployment vocabulary?</li>
+</ul>
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Copyright &copy; 2026 MoonyFringers
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+    <a href="https://github.com/MoonyFringers/ladon" target="_blank" rel="noopener" title="Ladon on GitHub" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+    </a>
+  
+    
+    
+    
+    
+    <a href="https://pypi.org/project/ladon-crawl/" target="_blank" rel="noopener" title="Ladon on PyPI" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.8 200.5c-7.7-30.9-22.3-54.2-53.4-54.2h-40.1v47.4c0 36.8-31.2 67.8-66.8 67.8H172.7c-29.2 0-53.4 25-53.4 54.3v101.8c0 29 25.2 46 53.4 54.3 33.8 9.9 66.3 11.7 106.8 0 26.9-7.8 53.4-23.5 53.4-54.3v-40.7H226.2v-13.6h160.2c31.1 0 42.6-21.7 53.4-54.2 11.2-33.5 10.7-65.7 0-108.6M286.2 444.7a20.4 20.4 0 1 1 0-40.7 20.4 20.4 0 1 1 0 40.7M167.8 248.1h106.8c29.7 0 53.4-24.5 53.4-54.3V91.9c0-29-24.4-50.7-53.4-55.6-35.8-5.9-74.7-5.6-106.8.1-45.2 8-53.4 24.7-53.4 55.6v40.7h106.9v13.6h-147c-31.1 0-58.3 18.7-66.8 54.2-9.8 40.7-10.2 66.1 0 108.6 7.6 31.6 25.7 54.2 56.8 54.2H101v-48.8c0-35.3 30.5-66.4 66.8-66.4m-6.6-183.4a20.4 20.4 0 1 1 0 40.8 20.4 20.4 0 1 1 0-40.8"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "content.code.copy"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
