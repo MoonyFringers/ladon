@@ -55,6 +55,50 @@ Asyncio tasks and `asyncio.to_thread()` carry `current_run()` over. Work
 submitted to a thread pool does not do so reliably, so submit it under a copy of
 the context: `pool.submit(contextvars.copy_context().run, work)`.
 
+## Failures
+
+`RunResult.failures` holds one `CrawlFailure` for each skipped expander branch,
+failed leaf and failed `on_leaf` or `on_planned_leaf` callback of a run that
+still returned. Skipped branches come first, then leaves in source order, also
+in the async runners. An `Exception` from `on_progress` is only logged.
+
+```python
+result = run_crawl(ref, plugin, client, RunConfig())
+for failure in result.failures:
+    if failure.branch_isolated:
+        print(f"branch {failure.ref} skipped: {failure.message}")
+    elif failure.retryable:
+        print(f"try {failure.ref} again in a later run")
+```
+
+- `stage` is `"expand"`, `"consume"` or `"callback"`. `"discover"` is reserved:
+  no runner reports it yet, and a discovery error propagates.
+- `reason_category` is `"input_data"` when the plugin raised `InputDataError`,
+  and `"crawler_structural"` for everything else.
+- `retryable` says whether a **later run** may succeed. It is the first `bool`
+  attribute of that name on the exception or along its `__cause__` chain.
+  `RequestTimeoutError`, `TransientNetworkError` and `RateLimitedError` have it
+  set to `True`, so `raise ... from result.error` passes it on.
+- `parent_ref` is the ref that produced `ref`. It is `None` for the leaves of an
+  executed plan, because a plan does not keep it.
+
+A fatal error propagates to the caller and is not in `failures`. A
+`PluginRunResult` has no `failures` of its own; read those of each entry in
+`results`.
+
+`CrawlPlan.failures` holds the branches skipped during planning. Execution
+carries them into its result with their original `ts`, and raises `ValueError`
+for a plan with any other kind of failure.
+
+`errors`, on `RunResult`, `PluginRunResult` and `CrawlPlan`, has the same
+failures as strings. It is still a constructor argument, but reading it emits a
+`DeprecationWarning`.
+
+Ladon's runners keep the two in step. A result or plan that you construct by
+hand holds whatever you give it. When you execute a hand-made plan that has
+both, `failures` is authoritative and the strings are kept as given. A hand-made
+plan may also have only one of the two, and execution then derives the other.
+
 ## See also
 
 [Concepts](../guides/concepts.md) explains the `RunResult` counters and the
@@ -99,3 +143,15 @@ typed plugin errors that determine runner recovery behaviour.
 ## current_run
 
 ::: ladon.run.current_run
+
+## CrawlPlan
+
+::: ladon.runner.CrawlPlan
+
+## CrawlFailure
+
+::: ladon.run.CrawlFailure
+
+## InputDataError
+
+::: ladon.run.InputDataError

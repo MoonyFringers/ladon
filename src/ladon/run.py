@@ -1,4 +1,4 @@
-"""Run identity: who a run is, and how code inside it can find out.
+"""Run telemetry: who a run is, and what failed in it.
 
 See ADR-017. This module imports nothing from the runners or plugins, so
 either side can depend on it.
@@ -6,14 +6,22 @@ either side can depend on it.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from collections.abc import Iterator, Mapping
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
-from typing import cast
+from datetime import UTC, datetime
+from typing import Literal, cast
 
-__all__ = ["RunContext", "RunIdentity", "current_run"]
+__all__ = [
+    "CrawlFailure",
+    "InputDataError",
+    "RunContext",
+    "RunIdentity",
+    "current_run",
+]
 
 
 class _Labels(Mapping[str, str]):
@@ -167,3 +175,107 @@ class _RunIdFilter(logging.Filter):
 
 # Internal: shared, because a logger ignores a filter it already has.
 run_id_filter = _RunIdFilter()
+
+
+class InputDataError(Exception):
+    """The source's data is at fault, not the crawler or its plugin.
+
+    Raise it from ``Sink.consume()`` or a callback when the site served
+    something that cannot become a record, such as a withdrawn page or a
+    missing mandatory field. The resulting :class:`CrawlFailure` has
+    ``reason_category="input_data"``. From an expander it is fatal, like any
+    exception that is not one of the two child-list errors.
+
+    ``retryable`` says whether a later run may succeed. Left at ``None`` it is
+    decided by the cause, so ``raise InputDataError(...) from result.error``
+    keeps the retryability of the HTTP error.
+    """
+
+    retryable: bool | None = None
+
+    def __init__(self, *args: object, retryable: bool | None = None) -> None:
+        super().__init__(*args)
+        # Only when given: None would hide a subclass's class attribute.
+        if retryable is not None:
+            self.retryable = retryable
+
+
+@dataclass(frozen=True)
+class CrawlFailure:
+    """One failure of a run, as found in ``RunResult.failures``.
+
+    Attributes:
+        stage: Where it happened.
+        ref: The ref being processed, or ``None`` when unavailable.
+        parent_ref: The ref that produced ``ref``, or ``None`` when
+            unavailable. Always ``None`` for leaves of an executed plan.
+        exc_type: Class name of the exception.
+        message: Text of the exception.
+        reason_category: ``"input_data"`` for an :class:`InputDataError`,
+            otherwise ``"crawler_structural"``. Causes do not count.
+        retryable: Whether a later run may succeed: the first ``bool``
+            attribute of that name on the exception or along its
+            ``__cause__`` chain, otherwise ``False``.
+        ts: When the failure was caught, in UTC. Ignored by ``==`` and
+            ``hash()``.
+        branch_isolated: ``True`` exactly for an expansion failure that
+            skipped one branch of the tree.
+    """
+
+    stage: Literal["discover", "expand", "consume", "callback"]
+    # Refs are usually unhashable, which must not make a result unhashable.
+    ref: object | None = field(hash=False)
+    parent_ref: object | None = field(hash=False)
+    exc_type: str
+    message: str
+    reason_category: Literal["input_data", "crawler_structural"]
+    retryable: bool
+    # Not compared: runs with the same outcome must compare equal.
+    ts: datetime = field(compare=False)
+    branch_isolated: bool = False
+
+
+def _is_retryable(exc: BaseException) -> bool:
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        # A property on an adapter's exception may raise anything, and one bad
+        # leaf must not stop the run. A synchronous property cannot receive a
+        # real cancellation of the run, so CancelledError is its own.
+        try:
+            value: object = getattr(current, "retryable", None)
+        except (Exception, asyncio.CancelledError):
+            value = None
+        if isinstance(value, bool):
+            return value
+        current = current.__cause__
+    return False
+
+
+def make_failure(
+    stage: Literal["discover", "expand", "consume", "callback"],
+    exc: BaseException,
+    *,
+    ref: object | None,
+    parent_ref: object | None,
+    branch_isolated: bool = False,
+) -> CrawlFailure:
+    """Internal: describe ``exc``, which was caught just now."""
+    # First: str() and the retryable lookup run adapter code, which may be slow.
+    ts = datetime.now(UTC)
+    return CrawlFailure(
+        stage=stage,
+        ref=ref,
+        parent_ref=parent_ref,
+        exc_type=type(exc).__name__,
+        message=str(exc),
+        reason_category=(
+            "input_data"
+            if isinstance(exc, InputDataError)
+            else "crawler_structural"
+        ),
+        retryable=_is_retryable(exc),
+        ts=ts,
+        branch_isolated=branch_isolated,
+    )

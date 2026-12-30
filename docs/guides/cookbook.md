@@ -57,16 +57,17 @@ to carry `story_id` from `HNExpander` to `HNSink`.
 Catch runner-level expansion errors at the scheduling boundary. An
 `ExpansionNotReadyError` always propagates: do not retry it in the same run.
 A `PartialExpansionError` also propagates when the *first* expander raises it;
-at later levels the runner skips only that branch and adds its message to
-`RunResult.errors`.
+at later levels the runner skips only that branch and adds a failure with
+`branch_isolated=True` to `RunResult.failures`.
 
 ```python
 --8<-- "examples/cookbook/resume_partial_crawl.py:example"
 ```
 
 Leaf failures are different: the runner records `LeafUnavailableError` and
-other non-fatal exceptions from `Sink.consume()` in `result.errors`, increments
-`leaves_failed`, and continues with other leaves. Make persistence idempotent
+other non-fatal exceptions from `Sink.consume()` in `result.failures`, increments
+`leaves_failed`, and continues with other leaves. A failure with
+`retryable=True` may succeed in a later run. Make persistence idempotent
 so a scheduled retry can safely revisit successful leaves too. Cancellation
 and explicitly fatal `AssetDownloadError` still propagate.
 

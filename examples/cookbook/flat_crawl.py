@@ -67,7 +67,10 @@ def run_example() -> PluginRunResult:
         HttpClientConfig(user_agent="example-crawler/1.0")
     ) as client:
         result = run_plugin(plugin, client, RunConfig())
-        print(result.leaves_consumed, result.errors)
+        print(result.leaves_consumed)
+        for page in result.results:
+            for failure in page.failures:
+                print(f"{failure.stage} failed: {failure.message}")
         return result
 
 

@@ -126,7 +126,7 @@ def _cmd_run(args: argparse.Namespace) -> None:
     from ladon.networking.client import HttpClient
     from ladon.networking.config import HttpClientConfig
     from ladon.plugins.errors import ExpansionNotReadyError
-    from ladon.runner import RunConfig, run_crawl
+    from ladon.runner import RunConfig, read_errors, run_crawl
 
     ref: str = args.ref
     parsed_ref = urlparse(ref)
@@ -171,15 +171,15 @@ def _cmd_run(args: argparse.Namespace) -> None:
         except Exception as exc:
             _die(f"Run failed: {exc}")
 
+        errors = read_errors(result)
         print(f"leaves_consumed   {result.leaves_consumed}")
         print(f"leaves_persisted  {result.leaves_persisted}")
         print(f"leaves_failed     {result.leaves_failed}")
-        print(f"errors            {len(result.errors)}")
-        if result.errors:
-            for err in result.errors:
-                print(f"  - {err}")
+        print(f"errors            {len(errors)}")
+        for err in errors:
+            print(f"  - {err}")
 
-        if result.leaves_failed > 0 or result.errors:
+        if result.leaves_failed > 0 or errors:
             sys.exit(2)
 
 

@@ -112,7 +112,7 @@ def run_example() -> RunResult:
                 client,
                 RunConfig(),
             )
-        print(result.leaves_consumed, result.errors)
+        print(result.leaves_consumed, result.failures)
         return result
     finally:
         server.shutdown()

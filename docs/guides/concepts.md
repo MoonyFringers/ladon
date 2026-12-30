@@ -49,17 +49,21 @@ leaves_consumed + leaves_failed == total leaves passed to Phase 3
 ```
 
 For a successful, complete crawl, first make sure the call did not propagate
-an expansion error, then inspect `result.errors`. `leaves_failed == 0` alone
+an expansion error, then inspect `result.failures`. `leaves_failed == 0` alone
 is not sufficient: it says no Sink failed, but an earlier Expander branch may
 have been skipped. If your callback persists records, also check that
 `leaves_persisted == leaves_consumed`.
 
-`errors` is the complete per-run diagnostic list. Branch failures from later
-Expanders use `expander branch '...': ...`; failed leaf consumes use
-`ref[N] consume failed: ...`. A failing `on_leaf` callback is likewise
-recorded as `ref[N] callback failed: ...`. This lets a caller distinguish a
-partial traversal from an individual leaf or persistence failure without
-parsing logs.
+`failures` is the complete per-run diagnostic list, with one `CrawlFailure` per
+problem. A skipped branch of a later Expander has `stage="expand"` and
+`branch_isolated=True`; a failed leaf has `stage="consume"`, and a failing
+`on_leaf` callback `stage="callback"`. Each also names the `ref`, the exception,
+and whether a later run may succeed (`retryable`). This lets a caller
+distinguish a partial traversal from an individual leaf or persistence failure
+without parsing logs or messages.
+
+The older `errors` field has the same failures as strings. Reading it is
+deprecated.
 
 ## Plugin errors: typed recovery signals
 
@@ -69,9 +73,8 @@ different boundary: a crawl may process thousands of independent leaves, so
 one leaf's unexpected exception should not discard records already fetched or
 prevent the remaining leaves from being attempted. The runner therefore
 records ordinary `Exception` values raised by `Sink.consume()` in
-`RunResult.errors`, increments `leaves_failed`, and continues. The exception's
-text is preserved in the `ref[N] consume failed: ...` diagnostic rather than
-being silently dropped.
+`RunResult.failures`, increments `leaves_failed`, and continues. The exception's
+text is preserved in `CrawlFailure.message` rather than being silently dropped.
 
 | Exception | Raise it when | Runner behaviour |
 |---|---|---|
@@ -79,6 +82,7 @@ being silently dropped.
 | `PartialExpansionError` | A valid response says the child list is incomplete. | From the first Expander, re-raises. From a later Expander, records the branch error and continues with siblings. |
 | `ChildListUnavailableError` | The child list cannot be retrieved or parsed into a usable list. | From the first Expander, re-raises. From a later Expander, records the branch error and continues with siblings. |
 | `LeafUnavailableError` | One leaf cannot be fetched or parsed. | Records a leaf error, increments `leaves_failed`, and continues with the next leaf, as for other non-fatal `Exception` values from `Sink.consume()`. |
+| `InputDataError` | A leaf was fetched, but the source's data cannot become a record, such as a withdrawn page. | From a Sink, as for `LeafUnavailableError`, with `reason_category="input_data"`. From any Expander, re-raises. |
 
 The first Expander produces the crawl root, so it has no sibling branch for
 the runner to isolate. At deeper levels, isolating a failed branch preserves

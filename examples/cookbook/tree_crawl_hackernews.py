@@ -39,7 +39,7 @@ def run_example() -> list[RunResult]:
             except ExpansionNotReadyError:
                 continue  # Rediscover this story on the next scheduled run.
             results.append(result)
-            print(result.leaves_consumed, result.leaves_failed, result.errors)
+            print(result.leaves_consumed, result.leaves_failed, result.failures)
     return results
 
 

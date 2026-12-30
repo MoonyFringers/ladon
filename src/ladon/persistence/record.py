@@ -22,8 +22,12 @@ class RunRecord:
     ``run_id``** — it is always called twice per run.
 
     ``branch_errors`` counts expander branch failures (Phase 1 failures
-    isolated by the bulkhead). These appear in ``errors`` with the prefix
-    ``"expander branch '...':"`` and are counted separately for dashboards.
+    isolated by the bulkhead) separately for dashboards. They are the entries
+    of ``RunResult.failures`` with ``branch_isolated=True``.
+
+    ``errors`` holds one text per failure, in whatever format the
+    orchestration layer chooses. It is not deprecated, unlike
+    ``RunResult.errors``.
     """
 
     run_id: str
