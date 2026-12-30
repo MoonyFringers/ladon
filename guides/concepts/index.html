@@ -695,6 +695,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#discovery-outcomes-nothing-to-do-or-something-wrong" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Discovery outcomes: nothing to do, or something wrong
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#plugin-errors-typed-recovery-signals" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1683,6 +1694,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#discovery-outcomes-nothing-to-do-or-something-wrong" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Discovery outcomes: nothing to do, or something wrong
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#plugin-errors-typed-recovery-signals" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1777,16 +1799,28 @@ Its counters describe separate parts of the pipeline:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>leaves_consumed + leaves_failed == total leaves passed to Phase 3
 </code></pre></div>
 <p>For a successful, complete crawl, first make sure the call did not propagate
-an expansion error, then inspect <code>result.errors</code>. <code>leaves_failed == 0</code> alone
+an expansion error, then inspect <code>result.failures</code>. <code>leaves_failed == 0</code> alone
 is not sufficient: it says no Sink failed, but an earlier Expander branch may
 have been skipped. If your callback persists records, also check that
 <code>leaves_persisted == leaves_consumed</code>.</p>
-<p><code>errors</code> is the complete per-run diagnostic list. Branch failures from later
-Expanders use <code>expander branch '...': ...</code>; failed leaf consumes use
-<code>ref[N] consume failed: ...</code>. A failing <code>on_leaf</code> callback is likewise
-recorded as <code>ref[N] callback failed: ...</code>. This lets a caller distinguish a
-partial traversal from an individual leaf or persistence failure without
-parsing logs.</p>
+<p><code>failures</code> is the complete per-run diagnostic list, with one <code>CrawlFailure</code> per
+problem. A skipped branch of a later Expander has <code>stage="expand"</code> and
+<code>branch_isolated=True</code>; a failed leaf has <code>stage="consume"</code>, and a failing
+<code>on_leaf</code> callback <code>stage="callback"</code>. Each also names the <code>ref</code>, the exception,
+and whether a later run may succeed (<code>retryable</code>). This lets a caller
+distinguish a partial traversal from an individual leaf or persistence failure
+without parsing logs or messages.</p>
+<p>The older <code>errors</code> field has the same failures as strings. Reading it is
+deprecated.</p>
+<h2 id="discovery-outcomes-nothing-to-do-or-something-wrong">Discovery outcomes: nothing to do, or something wrong</h2>
+<p>Zero refs can mean that there is nothing to crawl today, or that the source
+stopped finding what is there. Only the source can tell, so it says the former
+by returning <code>EmptyDiscovery(reason)</code>. A whole-plugin run records the
+difference in <code>PluginRunResult.run_record.status</code>: <code>done</code> for an intentional
+empty result, <code>discovery_empty</code> for an unexplained one, and <code>discovery_failed</code>
+when <code>discover()</code> or its iterable raised. A failed discovery runs no root, even
+if some refs were already read, so a truncated listing is not mistaken for a
+complete one.</p>
 <h2 id="plugin-errors-typed-recovery-signals">Plugin errors: typed recovery signals</h2>
 <p>Expansion exceptions retain typed recovery meanings because a failed branch
 can affect the shape or completeness of the whole crawl. Phase 3 has a
@@ -1794,9 +1828,8 @@ different boundary: a crawl may process thousands of independent leaves, so
 one leaf's unexpected exception should not discard records already fetched or
 prevent the remaining leaves from being attempted. The runner therefore
 records ordinary <code>Exception</code> values raised by <code>Sink.consume()</code> in
-<code>RunResult.errors</code>, increments <code>leaves_failed</code>, and continues. The exception's
-text is preserved in the <code>ref[N] consume failed: ...</code> diagnostic rather than
-being silently dropped.</p>
+<code>RunResult.failures</code>, increments <code>leaves_failed</code>, and continues. The exception's
+text is preserved in <code>CrawlFailure.message</code> rather than being silently dropped.</p>
 <table>
 <thead>
 <tr>
@@ -1825,6 +1858,11 @@ being silently dropped.</p>
 <td><code>LeafUnavailableError</code></td>
 <td>One leaf cannot be fetched or parsed.</td>
 <td>Records a leaf error, increments <code>leaves_failed</code>, and continues with the next leaf, as for other non-fatal <code>Exception</code> values from <code>Sink.consume()</code>.</td>
+</tr>
+<tr>
+<td><code>InputDataError</code></td>
+<td>A leaf was fetched, but the source's data cannot become a record, such as a withdrawn page.</td>
+<td>From a Sink, as for <code>LeafUnavailableError</code>, with <code>reason_category="input_data"</code>. From any Expander, re-raises.</td>
 </tr>
 </tbody>
 </table>

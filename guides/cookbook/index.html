@@ -1778,7 +1778,8 @@ Replace the parsing and URLs with those for the site you are allowed to crawl.</
 <h2 id="flat-crawl-one-listing-page-to-item-records">Flat crawl: one listing page to item records</h2>
 <p>Use one expander when every page in a paginated listing contains the leaves.
 Have your <code>Source.discover()</code> return one <code>Ref</code> per page, then call
-<code>run_plugin()</code> once. This example uses a public GitHub API listing page; the
+<code>run_plugin()</code> once. If there is intentionally nothing to crawl, return
+<code>EmptyDiscovery(reason)</code>, not an empty list. This example uses a public GitHub API listing page; the
 <code>page</code> value is context you can use in logs or persistence.</p>
 <p>This example and the Hacker News tree crawl below use live external services,
 so they are verified by a weekly scheduled GitHub Actions check rather than
@@ -1849,12 +1850,15 @@ the offline pytest suite.</p>
 <a id="__codelineno-0-64" name="__codelineno-0-64" href="#__codelineno-0-64"></a>        <span class="n">HttpClientConfig</span><span class="p">(</span><span class="n">user_agent</span><span class="o">=</span><span class="s2">"example-crawler/1.0"</span><span class="p">)</span>
 <a id="__codelineno-0-65" name="__codelineno-0-65" href="#__codelineno-0-65"></a>    <span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
 <a id="__codelineno-0-66" name="__codelineno-0-66" href="#__codelineno-0-66"></a>        <span class="n">result</span> <span class="o">=</span> <span class="n">run_plugin</span><span class="p">(</span><span class="n">plugin</span><span class="p">,</span> <span class="n">client</span><span class="p">,</span> <span class="n">RunConfig</span><span class="p">())</span>
-<a id="__codelineno-0-67" name="__codelineno-0-67" href="#__codelineno-0-67"></a>        <span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">leaves_consumed</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">errors</span><span class="p">)</span>
-<a id="__codelineno-0-68" name="__codelineno-0-68" href="#__codelineno-0-68"></a>        <span class="k">return</span> <span class="n">result</span>
-<a id="__codelineno-0-69" name="__codelineno-0-69" href="#__codelineno-0-69"></a>
-<a id="__codelineno-0-70" name="__codelineno-0-70" href="#__codelineno-0-70"></a>
-<a id="__codelineno-0-71" name="__codelineno-0-71" href="#__codelineno-0-71"></a><span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
-<a id="__codelineno-0-72" name="__codelineno-0-72" href="#__codelineno-0-72"></a>    <span class="n">run_example</span><span class="p">()</span>
+<a id="__codelineno-0-67" name="__codelineno-0-67" href="#__codelineno-0-67"></a>        <span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">leaves_consumed</span><span class="p">)</span>
+<a id="__codelineno-0-68" name="__codelineno-0-68" href="#__codelineno-0-68"></a>        <span class="k">for</span> <span class="n">page</span> <span class="ow">in</span> <span class="n">result</span><span class="o">.</span><span class="n">results</span><span class="p">:</span>
+<a id="__codelineno-0-69" name="__codelineno-0-69" href="#__codelineno-0-69"></a>            <span class="k">for</span> <span class="n">failure</span> <span class="ow">in</span> <span class="n">page</span><span class="o">.</span><span class="n">failures</span><span class="p">:</span>
+<a id="__codelineno-0-70" name="__codelineno-0-70" href="#__codelineno-0-70"></a>                <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">failure</span><span class="o">.</span><span class="n">stage</span><span class="si">}</span><span class="s2"> failed: </span><span class="si">{</span><span class="n">failure</span><span class="o">.</span><span class="n">message</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<a id="__codelineno-0-71" name="__codelineno-0-71" href="#__codelineno-0-71"></a>        <span class="k">return</span> <span class="n">result</span>
+<a id="__codelineno-0-72" name="__codelineno-0-72" href="#__codelineno-0-72"></a>
+<a id="__codelineno-0-73" name="__codelineno-0-73" href="#__codelineno-0-73"></a>
+<a id="__codelineno-0-74" name="__codelineno-0-74" href="#__codelineno-0-74"></a><span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
+<a id="__codelineno-0-75" name="__codelineno-0-75" href="#__codelineno-0-75"></a>    <span class="n">run_example</span><span class="p">()</span>
 </code></pre></div>
 <h2 id="multi-level-tree-crawl-hacker-news">Multi-level tree crawl: Hacker News</h2>
 <p>The <a href="https://github.com/MoonyFringers/ladon-hackernews">ladon-hackernews</a>
@@ -1900,7 +1904,7 @@ direct comment refs, and <code>HNSink</code> fetches each comment. Install it wi
 <a id="__codelineno-1-36" name="__codelineno-1-36" href="#__codelineno-1-36"></a>            <span class="k">except</span> <span class="n">ExpansionNotReadyError</span><span class="p">:</span>
 <a id="__codelineno-1-37" name="__codelineno-1-37" href="#__codelineno-1-37"></a>                <span class="k">continue</span>  <span class="c1"># Rediscover this story on the next scheduled run.</span>
 <a id="__codelineno-1-38" name="__codelineno-1-38" href="#__codelineno-1-38"></a>            <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">result</span><span class="p">)</span>
-<a id="__codelineno-1-39" name="__codelineno-1-39" href="#__codelineno-1-39"></a>            <span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">leaves_consumed</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">leaves_failed</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">errors</span><span class="p">)</span>
+<a id="__codelineno-1-39" name="__codelineno-1-39" href="#__codelineno-1-39"></a>            <span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">leaves_consumed</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">leaves_failed</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">failures</span><span class="p">)</span>
 <a id="__codelineno-1-40" name="__codelineno-1-40" href="#__codelineno-1-40"></a>    <span class="k">return</span> <span class="n">results</span>
 <a id="__codelineno-1-41" name="__codelineno-1-41" href="#__codelineno-1-41"></a>
 <a id="__codelineno-1-42" name="__codelineno-1-42" href="#__codelineno-1-42"></a>
@@ -2025,7 +2029,7 @@ a new ref with its <code>raw</code> mapping in the expander.</p>
 <a id="__codelineno-2-109" name="__codelineno-2-109" href="#__codelineno-2-109"></a>                <span class="n">client</span><span class="p">,</span>
 <a id="__codelineno-2-110" name="__codelineno-2-110" href="#__codelineno-2-110"></a>                <span class="n">RunConfig</span><span class="p">(),</span>
 <a id="__codelineno-2-111" name="__codelineno-2-111" href="#__codelineno-2-111"></a>            <span class="p">)</span>
-<a id="__codelineno-2-112" name="__codelineno-2-112" href="#__codelineno-2-112"></a>        <span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">leaves_consumed</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">errors</span><span class="p">)</span>
+<a id="__codelineno-2-112" name="__codelineno-2-112" href="#__codelineno-2-112"></a>        <span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">leaves_consumed</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">failures</span><span class="p">)</span>
 <a id="__codelineno-2-113" name="__codelineno-2-113" href="#__codelineno-2-113"></a>        <span class="k">return</span> <span class="n">result</span>
 <a id="__codelineno-2-114" name="__codelineno-2-114" href="#__codelineno-2-114"></a>    <span class="k">finally</span><span class="p">:</span>
 <a id="__codelineno-2-115" name="__codelineno-2-115" href="#__codelineno-2-115"></a>        <span class="n">server</span><span class="o">.</span><span class="n">shutdown</span><span class="p">()</span>
@@ -2041,10 +2045,12 @@ the expander already fetched. The Hacker News adapter uses the same technique
 to carry <code>story_id</code> from <code>HNExpander</code> to <code>HNSink</code>.</p>
 <h2 id="resume-a-not-ready-or-partial-crawl">Resume a not-ready or partial crawl</h2>
 <p>Catch runner-level expansion errors at the scheduling boundary. An
-<code>ExpansionNotReadyError</code> always propagates: do not retry it in the same run.
+<code>ExpansionNotReadyError</code> from an expander or the sink propagates: do not retry
+it in the same run. Raised by an <code>on_leaf</code> callback, it is an ordinary callback
+failure; raised by <code>discover()</code>, it is a discovery failure.
 A <code>PartialExpansionError</code> also propagates when the <em>first</em> expander raises it;
-at later levels the runner skips only that branch and adds its message to
-<code>RunResult.errors</code>.</p>
+at later levels the runner skips only that branch and adds a failure with
+<code>branch_isolated=True</code> to <code>RunResult.failures</code>.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
 <a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
@@ -2179,40 +2185,39 @@ at later levels the runner skips only that branch and adds its message to
 <a id="__codelineno-3-132" name="__codelineno-3-132" href="#__codelineno-3-132"></a>        <span class="k">return</span> <span class="kc">None</span>
 <a id="__codelineno-3-133" name="__codelineno-3-133" href="#__codelineno-3-133"></a>
 <a id="__codelineno-3-134" name="__codelineno-3-134" href="#__codelineno-3-134"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"persisted </span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">leaves_persisted</span><span class="si">}</span><span class="s2"> item(s)"</span><span class="p">)</span>
-<a id="__codelineno-3-135" name="__codelineno-3-135" href="#__codelineno-3-135"></a>    <span class="n">branch_errors</span> <span class="o">=</span> <span class="p">[</span>
-<a id="__codelineno-3-136" name="__codelineno-3-136" href="#__codelineno-3-136"></a>        <span class="n">error</span> <span class="k">for</span> <span class="n">error</span> <span class="ow">in</span> <span class="n">result</span><span class="o">.</span><span class="n">errors</span> <span class="k">if</span> <span class="n">error</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"expander branch"</span><span class="p">)</span>
-<a id="__codelineno-3-137" name="__codelineno-3-137" href="#__codelineno-3-137"></a>    <span class="p">]</span>
-<a id="__codelineno-3-138" name="__codelineno-3-138" href="#__codelineno-3-138"></a>    <span class="k">if</span> <span class="n">branch_errors</span><span class="p">:</span>
-<a id="__codelineno-3-139" name="__codelineno-3-139" href="#__codelineno-3-139"></a>        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"partial branches: </span><span class="si">{</span><span class="n">branch_errors</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-<a id="__codelineno-3-140" name="__codelineno-3-140" href="#__codelineno-3-140"></a>    <span class="k">return</span> <span class="n">result</span>
-<a id="__codelineno-3-141" name="__codelineno-3-141" href="#__codelineno-3-141"></a>
-<a id="__codelineno-3-142" name="__codelineno-3-142" href="#__codelineno-3-142"></a>
-<a id="__codelineno-3-143" name="__codelineno-3-143" href="#__codelineno-3-143"></a><span class="k">def</span><span class="w"> </span><span class="nf">run_example</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">RunResult</span><span class="p">:</span>
-<a id="__codelineno-3-144" name="__codelineno-3-144" href="#__codelineno-3-144"></a>    <span class="n">server</span><span class="p">,</span> <span class="n">thread</span> <span class="o">=</span> <span class="n">build_mock_server</span><span class="p">()</span>
-<a id="__codelineno-3-145" name="__codelineno-3-145" href="#__codelineno-3-145"></a>    <span class="n">host</span><span class="p">,</span> <span class="n">port</span> <span class="o">=</span> <span class="n">cast</span><span class="p">(</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span> <span class="n">server</span><span class="o">.</span><span class="n">server_address</span><span class="p">)</span>
-<a id="__codelineno-3-146" name="__codelineno-3-146" href="#__codelineno-3-146"></a>    <span class="n">base_url</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"http://</span><span class="si">{</span><span class="n">host</span><span class="si">}</span><span class="s2">:</span><span class="si">{</span><span class="n">port</span><span class="si">}</span><span class="s2">"</span>
-<a id="__codelineno-3-147" name="__codelineno-3-147" href="#__codelineno-3-147"></a>    <span class="n">plugin</span> <span class="o">=</span> <span class="n">LocalCatalogPlugin</span><span class="p">()</span>
-<a id="__codelineno-3-148" name="__codelineno-3-148" href="#__codelineno-3-148"></a>    <span class="k">try</span><span class="p">:</span>
-<a id="__codelineno-3-149" name="__codelineno-3-149" href="#__codelineno-3-149"></a>        <span class="k">with</span> <span class="n">HttpClient</span><span class="p">(</span>
-<a id="__codelineno-3-150" name="__codelineno-3-150" href="#__codelineno-3-150"></a>            <span class="n">HttpClientConfig</span><span class="p">(</span><span class="n">user_agent</span><span class="o">=</span><span class="s2">"example-crawler/1.0"</span><span class="p">)</span>
-<a id="__codelineno-3-151" name="__codelineno-3-151" href="#__codelineno-3-151"></a>        <span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
-<a id="__codelineno-3-152" name="__codelineno-3-152" href="#__codelineno-3-152"></a>            <span class="n">crawl_one</span><span class="p">(</span><span class="n">Ref</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">base_url</span><span class="si">}</span><span class="s2">/top?mode=not-ready"</span><span class="p">),</span> <span class="n">plugin</span><span class="p">,</span> <span class="n">client</span><span class="p">)</span>
-<a id="__codelineno-3-153" name="__codelineno-3-153" href="#__codelineno-3-153"></a>            <span class="n">crawl_one</span><span class="p">(</span><span class="n">Ref</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">base_url</span><span class="si">}</span><span class="s2">/top?mode=partial"</span><span class="p">),</span> <span class="n">plugin</span><span class="p">,</span> <span class="n">client</span><span class="p">)</span>
-<a id="__codelineno-3-154" name="__codelineno-3-154" href="#__codelineno-3-154"></a>            <span class="n">result</span> <span class="o">=</span> <span class="n">crawl_one</span><span class="p">(</span><span class="n">Ref</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">base_url</span><span class="si">}</span><span class="s2">/top"</span><span class="p">),</span> <span class="n">plugin</span><span class="p">,</span> <span class="n">client</span><span class="p">)</span>
-<a id="__codelineno-3-155" name="__codelineno-3-155" href="#__codelineno-3-155"></a>        <span class="k">assert</span> <span class="n">result</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
-<a id="__codelineno-3-156" name="__codelineno-3-156" href="#__codelineno-3-156"></a>        <span class="k">return</span> <span class="n">result</span>
-<a id="__codelineno-3-157" name="__codelineno-3-157" href="#__codelineno-3-157"></a>    <span class="k">finally</span><span class="p">:</span>
-<a id="__codelineno-3-158" name="__codelineno-3-158" href="#__codelineno-3-158"></a>        <span class="n">server</span><span class="o">.</span><span class="n">shutdown</span><span class="p">()</span>
-<a id="__codelineno-3-159" name="__codelineno-3-159" href="#__codelineno-3-159"></a>        <span class="n">server</span><span class="o">.</span><span class="n">server_close</span><span class="p">()</span>
-<a id="__codelineno-3-160" name="__codelineno-3-160" href="#__codelineno-3-160"></a>        <span class="n">thread</span><span class="o">.</span><span class="n">join</span><span class="p">()</span>
-<a id="__codelineno-3-161" name="__codelineno-3-161" href="#__codelineno-3-161"></a>
-<a id="__codelineno-3-162" name="__codelineno-3-162" href="#__codelineno-3-162"></a>
-<a id="__codelineno-3-163" name="__codelineno-3-163" href="#__codelineno-3-163"></a><span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
-<a id="__codelineno-3-164" name="__codelineno-3-164" href="#__codelineno-3-164"></a>    <span class="n">run_example</span><span class="p">()</span>
+<a id="__codelineno-3-135" name="__codelineno-3-135" href="#__codelineno-3-135"></a>    <span class="k">for</span> <span class="n">failure</span> <span class="ow">in</span> <span class="n">result</span><span class="o">.</span><span class="n">failures</span><span class="p">:</span>
+<a id="__codelineno-3-136" name="__codelineno-3-136" href="#__codelineno-3-136"></a>        <span class="k">if</span> <span class="n">failure</span><span class="o">.</span><span class="n">branch_isolated</span><span class="p">:</span>
+<a id="__codelineno-3-137" name="__codelineno-3-137" href="#__codelineno-3-137"></a>            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"partial branch </span><span class="si">{</span><span class="n">failure</span><span class="o">.</span><span class="n">ref</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">failure</span><span class="o">.</span><span class="n">message</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<a id="__codelineno-3-138" name="__codelineno-3-138" href="#__codelineno-3-138"></a>    <span class="k">return</span> <span class="n">result</span>
+<a id="__codelineno-3-139" name="__codelineno-3-139" href="#__codelineno-3-139"></a>
+<a id="__codelineno-3-140" name="__codelineno-3-140" href="#__codelineno-3-140"></a>
+<a id="__codelineno-3-141" name="__codelineno-3-141" href="#__codelineno-3-141"></a><span class="k">def</span><span class="w"> </span><span class="nf">run_example</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">RunResult</span><span class="p">:</span>
+<a id="__codelineno-3-142" name="__codelineno-3-142" href="#__codelineno-3-142"></a>    <span class="n">server</span><span class="p">,</span> <span class="n">thread</span> <span class="o">=</span> <span class="n">build_mock_server</span><span class="p">()</span>
+<a id="__codelineno-3-143" name="__codelineno-3-143" href="#__codelineno-3-143"></a>    <span class="n">host</span><span class="p">,</span> <span class="n">port</span> <span class="o">=</span> <span class="n">cast</span><span class="p">(</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span> <span class="n">server</span><span class="o">.</span><span class="n">server_address</span><span class="p">)</span>
+<a id="__codelineno-3-144" name="__codelineno-3-144" href="#__codelineno-3-144"></a>    <span class="n">base_url</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"http://</span><span class="si">{</span><span class="n">host</span><span class="si">}</span><span class="s2">:</span><span class="si">{</span><span class="n">port</span><span class="si">}</span><span class="s2">"</span>
+<a id="__codelineno-3-145" name="__codelineno-3-145" href="#__codelineno-3-145"></a>    <span class="n">plugin</span> <span class="o">=</span> <span class="n">LocalCatalogPlugin</span><span class="p">()</span>
+<a id="__codelineno-3-146" name="__codelineno-3-146" href="#__codelineno-3-146"></a>    <span class="k">try</span><span class="p">:</span>
+<a id="__codelineno-3-147" name="__codelineno-3-147" href="#__codelineno-3-147"></a>        <span class="k">with</span> <span class="n">HttpClient</span><span class="p">(</span>
+<a id="__codelineno-3-148" name="__codelineno-3-148" href="#__codelineno-3-148"></a>            <span class="n">HttpClientConfig</span><span class="p">(</span><span class="n">user_agent</span><span class="o">=</span><span class="s2">"example-crawler/1.0"</span><span class="p">)</span>
+<a id="__codelineno-3-149" name="__codelineno-3-149" href="#__codelineno-3-149"></a>        <span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+<a id="__codelineno-3-150" name="__codelineno-3-150" href="#__codelineno-3-150"></a>            <span class="n">crawl_one</span><span class="p">(</span><span class="n">Ref</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">base_url</span><span class="si">}</span><span class="s2">/top?mode=not-ready"</span><span class="p">),</span> <span class="n">plugin</span><span class="p">,</span> <span class="n">client</span><span class="p">)</span>
+<a id="__codelineno-3-151" name="__codelineno-3-151" href="#__codelineno-3-151"></a>            <span class="n">crawl_one</span><span class="p">(</span><span class="n">Ref</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">base_url</span><span class="si">}</span><span class="s2">/top?mode=partial"</span><span class="p">),</span> <span class="n">plugin</span><span class="p">,</span> <span class="n">client</span><span class="p">)</span>
+<a id="__codelineno-3-152" name="__codelineno-3-152" href="#__codelineno-3-152"></a>            <span class="n">result</span> <span class="o">=</span> <span class="n">crawl_one</span><span class="p">(</span><span class="n">Ref</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">base_url</span><span class="si">}</span><span class="s2">/top"</span><span class="p">),</span> <span class="n">plugin</span><span class="p">,</span> <span class="n">client</span><span class="p">)</span>
+<a id="__codelineno-3-153" name="__codelineno-3-153" href="#__codelineno-3-153"></a>        <span class="k">assert</span> <span class="n">result</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+<a id="__codelineno-3-154" name="__codelineno-3-154" href="#__codelineno-3-154"></a>        <span class="k">return</span> <span class="n">result</span>
+<a id="__codelineno-3-155" name="__codelineno-3-155" href="#__codelineno-3-155"></a>    <span class="k">finally</span><span class="p">:</span>
+<a id="__codelineno-3-156" name="__codelineno-3-156" href="#__codelineno-3-156"></a>        <span class="n">server</span><span class="o">.</span><span class="n">shutdown</span><span class="p">()</span>
+<a id="__codelineno-3-157" name="__codelineno-3-157" href="#__codelineno-3-157"></a>        <span class="n">server</span><span class="o">.</span><span class="n">server_close</span><span class="p">()</span>
+<a id="__codelineno-3-158" name="__codelineno-3-158" href="#__codelineno-3-158"></a>        <span class="n">thread</span><span class="o">.</span><span class="n">join</span><span class="p">()</span>
+<a id="__codelineno-3-159" name="__codelineno-3-159" href="#__codelineno-3-159"></a>
+<a id="__codelineno-3-160" name="__codelineno-3-160" href="#__codelineno-3-160"></a>
+<a id="__codelineno-3-161" name="__codelineno-3-161" href="#__codelineno-3-161"></a><span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
+<a id="__codelineno-3-162" name="__codelineno-3-162" href="#__codelineno-3-162"></a>    <span class="n">run_example</span><span class="p">()</span>
 </code></pre></div>
 <p>Leaf failures are different: the runner records <code>LeafUnavailableError</code> and
-other non-fatal exceptions from <code>Sink.consume()</code> in <code>result.errors</code>, increments
-<code>leaves_failed</code>, and continues with other leaves. Make persistence idempotent
+other non-fatal exceptions from <code>Sink.consume()</code> in <code>result.failures</code>, increments
+<code>leaves_failed</code>, and continues with other leaves. A failure with
+<code>retryable=True</code> may succeed in a later run. Make persistence idempotent
 so a scheduled retry can safely revisit successful leaves too. Cancellation
 and explicitly fatal <code>AssetDownloadError</code> still propagate.</p>
 <h2 id="async-leaf-processing-for-high-throughput">Async leaf processing for high throughput</h2>

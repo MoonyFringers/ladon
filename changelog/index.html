@@ -557,6 +557,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#breaking-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Breaking changes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#changed" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1908,6 +1919,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#breaking-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Breaking changes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#changed" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2185,6 +2207,11 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
 <h2 id="unreleased"><a href="https://github.com/MoonyFringers/ladon/compare/v0.3.2...HEAD">Unreleased</a></h2>
 <h3 id="added">Added</h3>
 <ul>
+<li><strong>Discovery outcomes and run record</strong> (ADR-017, #192) — a source returns
+  <code>EmptyDiscovery(reason)</code> when there is intentionally nothing to crawl.
+  <code>PluginRunResult.run_record</code> is a <code>RunSnapshot</code> with the run identity, plugin
+  and Ladon versions, times, discovery and root counts, failures and a
+  <code>RunStatus</code>. A discovery error is a <code>CrawlFailure</code> with <code>stage="discover"</code>.</li>
 <li><strong>Generic SES protocol types</strong> — <code>Ref[RawT]</code>,
   <code>Expansion[RecordT, ChildRawT]</code>, <code>Source</code>, <code>Expander</code>, <code>Sink</code>,
   <code>CrawlPlugin</code>, and <code>CrawlPlan</code> now preserve concrete adapter types under
@@ -2212,6 +2239,34 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
   under the identity it was planned with. Planning without a context is the
   exception: it has no identity of its own, leaves <code>current_run()</code> as it was,
   and the run starts when the plan is executed.</li>
+<li><strong>Structured failures</strong> (ADR-017, #193) — <code>RunResult.failures</code> and
+  <code>CrawlPlan.failures</code> hold one <code>CrawlFailure</code> per skipped branch, failed leaf
+  or failed callback, with its stage, refs, exception, category, <code>retryable</code>
+  flag and UTC time. Fatal errors still propagate and are not recorded.
+  <code>execute_plan*()</code> raises <code>ValueError</code> for a plan holding anything but isolated
+  expansion failures.</li>
+<li><strong><code>InputDataError</code></strong> — raise it from a sink when the source's data is at
+  fault, for example for a withdrawn page. The failure gets
+  <code>reason_category="input_data"</code> and is logged as a warning.</li>
+<li><strong><code>retryable = True</code></strong> on <code>RequestTimeoutError</code>, <code>TransientNetworkError</code> and
+  <code>RateLimitedError</code>: a later run may succeed. <code>raise ... from result.error</code>
+  passes it on to the <code>CrawlFailure</code>.</li>
+</ul>
+<h3 id="breaking-changes">Breaking changes</h3>
+<ul>
+<li><strong>Unexplained empty discovery</strong> — zero refs without <code>EmptyDiscovery</code> are no
+  longer a clean run: <code>run_record.status</code> is <code>discovery_empty</code> and a warning is
+  logged.</li>
+<li><strong>Discovery errors are returned</strong> — <code>run_plugin()</code> and <code>async_run_plugin()</code>
+  no longer raise an <code>Exception</code> from <code>discover()</code> or its iterable. They return
+  a result without roots, with status <code>discovery_failed</code>; the deprecated
+  <code>errors</code> holds <code>discovery failed: &lt;message&gt;</code>. A plugin without expanders now
+  raises <code>ValueError</code> before discovery.</li>
+<li><strong><code>Source.discover()</code> and <code>AsyncSource.discover()</code></strong> return
+  <code>Iterable[RefT] | EmptyDiscovery</code> instead of <code>Sequence[RefT]</code>. Code that
+  calls them through the protocol must handle the marker.</li>
+<li><strong><code>PluginRunResult.run_record</code></strong> is a required keyword-only argument of the
+  constructor and of <code>from_runs()</code>.</li>
 </ul>
 <h3 id="changed">Changed</h3>
 <ul>
@@ -2223,6 +2278,12 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
 <li><strong><code>FetchPredicate.accepts() -&gt; bool</code></strong> — use <code>evaluate() -&gt; Verdict</code> instead.
   The boolean API remains supported for one full minor release and emits a
   <code>DeprecationWarning</code> on every legacy invocation.</li>
+<li><strong>Reading <code>errors</code></strong> on <code>RunResult</code>, <code>PluginRunResult</code> and <code>CrawlPlan</code> — use
+  <code>failures</code> instead. For a <code>PluginRunResult</code>, <code>run_record.failures</code> covers the
+  run, and the <code>failures</code> of each entry in <code>results</code> cover one root.
+  Reading emits a <code>DeprecationWarning</code> and keeps working for one minor release.
+  <code>errors</code> is still a required constructor argument and its strings are
+  unchanged.</li>
 </ul>
 <h3 id="removed">Removed</h3>
 <ul>

@@ -1834,7 +1834,7 @@ and how the three pipeline roles map to a real crawl.</p>
 <tr>
 <td><strong>Source</strong></td>
 <td>Where do I start?</td>
-<td>A list of top-level refs</td>
+<td>Top-level refs, or <code>EmptyDiscovery</code></td>
 </tr>
 <tr>
 <td><strong>Expander</strong></td>
@@ -1857,6 +1857,10 @@ discovered roots in source order, and then:</p>
 <li>Calls <code>Sink.consume()</code> on every leaf ref.</li>
 <li>Fires the <code>on_leaf</code> callback (your persistence hook) after each success.</li>
 </ol>
+<p>A Source that intentionally has nothing to crawl returns
+<code>EmptyDiscovery(reason)</code>. The result's <code>run_record.status</code> then differs from the
+one for a discovery that failed or found nothing without saying why; see
+<a href="../../api/runner/#discovery-outcomes">Discovery outcomes</a>.</p>
 <p>Ladon owns discovery, traversal, error counting, rate limiting, and the leaf
 limit. Your code owns the parsing. Use <code>run_crawl(top_ref, ...)</code> or
 <code>async_run_crawl(top_ref, ...)</code> only when your application deliberately owns
@@ -1864,7 +1868,8 @@ root discovery or must process one known root. For that lower-level path, call
 <code>Source.discover(client)</code> and loop over its refs, calling <code>run_crawl()</code> once
 per ref. With the async API, discovery must be awaited: call
 <code>await AsyncSource.discover(client)</code> and loop over its refs, calling
-<code>async_run_crawl()</code> once per ref. See the <a href="../cookbook/#multi-level-tree-crawl-hacker-news">Hacker News tree-crawl cookbook
+<code>async_run_crawl()</code> once per ref. A source typed as the protocol may also
+return <code>EmptyDiscovery</code>, so check for it before looping. See the <a href="../cookbook/#multi-level-tree-crawl-hacker-news">Hacker News tree-crawl cookbook
 example</a> for the complete
 pattern.</p>
 <h2 id="a-concrete-example-hacker-news">A concrete example: Hacker News</h2>
@@ -1941,11 +1946,16 @@ specific meaning that tells the runner exactly what to do:</p>
 <td>Leaf fetch failed</td>
 <td>Log, record the failure, and continue, as for other non-fatal Sink exceptions</td>
 </tr>
+<tr>
+<td><code>InputDataError</code></td>
+<td>Source data cannot become a record</td>
+<td><strong>Sink:</strong> as for <code>LeafUnavailableError</code>. <strong>Any expander:</strong> abort the run (re-raised to caller).</td>
+</tr>
 </tbody>
 </table>
 <p>Your plugin raises the right typed exception when it can. During leaf
-processing, the runner also records unexpected <code>Exception</code> text in
-<code>RunResult.errors</code> and continues with independent leaves, so a single bad leaf
+processing, the runner also records unexpected <code>Exception</code> values in
+<code>RunResult.failures</code> and continues with independent leaves, so a single bad leaf
 does not discard the rest of the crawl. Explicitly fatal
 <code>AssetDownloadError</code>, cancellation, and other <code>BaseException</code> subclasses still
 propagate to the caller.</p>

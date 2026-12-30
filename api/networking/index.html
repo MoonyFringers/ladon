@@ -6432,6 +6432,7 @@ The disallowed URL is included in <code>error.args[0]</code>.</p>
 
 
         <p>Raised when a request exceeds a configured timeout.</p>
+<p><code>retryable</code> is <code>True</code>: a later run may succeed.</p>
 
 
 
@@ -6443,10 +6444,37 @@ The disallowed URL is included in <code>error.args[0]</code>.</p>
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>src/ladon/networking/errors.py</code></summary>
                 <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-28">28</a></span>
-<span class="normal"><a href="#ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-29">29</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-28" name="ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-28"></a><span class="k">class</span><span class="w"> </span><span class="nc">RequestTimeoutError</span><span class="p">(</span><span class="n">HttpClientError</span><span class="p">):</span>
-<a id="ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-29" name="ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-29"></a><span class="w">    </span><span class="sd">"""Raised when a request exceeds a configured timeout."""</span>
+<span class="normal"><a href="#ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-29">29</a></span>
+<span class="normal"><a href="#ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-30">30</a></span>
+<span class="normal"><a href="#ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-31">31</a></span>
+<span class="normal"><a href="#ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-32">32</a></span>
+<span class="normal"><a href="#ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-33">33</a></span>
+<span class="normal"><a href="#ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-34">34</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-28" name="ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-28"></a><span class="k">class</span><span class="w"> </span><span class="nc">RequestTimeoutError</span><span class="p">(</span><span class="n">HttpClientError</span><span class="p">):</span>
+<a id="ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-29" name="ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-29"></a><span class="w">    </span><span class="sd">"""Raised when a request exceeds a configured timeout.</span>
+<a id="ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-30" name="ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-30"></a>
+<a id="ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-31" name="ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-31"></a><span class="sd">    ``retryable`` is ``True``: a later run may succeed.</span>
+<a id="ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-32" name="ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-32"></a><span class="sd">    """</span>
+<a id="ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-33" name="ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-33"></a>
+<a id="ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-34" name="ladon.networking.errors.RequestTimeoutError--source--__codelineno-0-34"></a>    <span class="n">retryable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
 </code></pre></div></td></tr></table></div>
               </details>
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
 
     </div>
 
@@ -6472,8 +6500,9 @@ The disallowed URL is included in <code>error.args[0]</code>.</p>
         <p>Raised for connection-level transport failures (e.g. ConnectionError,
 DNS resolution failure).</p>
 <p>Ladon retries these internally; by the time this error reaches the caller
-all configured retries are exhausted.  Do not retry externally on this
-error — the internal retry budget has already been spent.</p>
+all configured retries are exhausted.  Do not retry in this run — the
+internal retry budget has already been spent.  <code>retryable</code> is <code>True</code>
+because a later run may succeed.</p>
 
 
 
@@ -6484,23 +6513,46 @@ error — the internal retry budget has already been spent.</p>
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>src/ladon/networking/errors.py</code></summary>
-                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#ladon.networking.errors.TransientNetworkError--source--__codelineno-0-32">32</a></span>
-<span class="normal"><a href="#ladon.networking.errors.TransientNetworkError--source--__codelineno-0-33">33</a></span>
-<span class="normal"><a href="#ladon.networking.errors.TransientNetworkError--source--__codelineno-0-34">34</a></span>
-<span class="normal"><a href="#ladon.networking.errors.TransientNetworkError--source--__codelineno-0-35">35</a></span>
-<span class="normal"><a href="#ladon.networking.errors.TransientNetworkError--source--__codelineno-0-36">36</a></span>
-<span class="normal"><a href="#ladon.networking.errors.TransientNetworkError--source--__codelineno-0-37">37</a></span>
+                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#ladon.networking.errors.TransientNetworkError--source--__codelineno-0-37">37</a></span>
 <span class="normal"><a href="#ladon.networking.errors.TransientNetworkError--source--__codelineno-0-38">38</a></span>
-<span class="normal"><a href="#ladon.networking.errors.TransientNetworkError--source--__codelineno-0-39">39</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-32" name="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-32"></a><span class="k">class</span><span class="w"> </span><span class="nc">TransientNetworkError</span><span class="p">(</span><span class="n">HttpClientError</span><span class="p">):</span>
-<a id="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-33" name="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-33"></a><span class="w">    </span><span class="sd">"""Raised for connection-level transport failures (e.g. ConnectionError,</span>
-<a id="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-34" name="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-34"></a><span class="sd">    DNS resolution failure).</span>
-<a id="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-35" name="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-35"></a>
-<a id="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-36" name="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-36"></a><span class="sd">    Ladon retries these internally; by the time this error reaches the caller</span>
-<a id="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-37" name="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-37"></a><span class="sd">    all configured retries are exhausted.  Do not retry externally on this</span>
-<a id="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-38" name="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-38"></a><span class="sd">    error — the internal retry budget has already been spent.</span>
-<a id="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-39" name="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-39"></a><span class="sd">    """</span>
+<span class="normal"><a href="#ladon.networking.errors.TransientNetworkError--source--__codelineno-0-39">39</a></span>
+<span class="normal"><a href="#ladon.networking.errors.TransientNetworkError--source--__codelineno-0-40">40</a></span>
+<span class="normal"><a href="#ladon.networking.errors.TransientNetworkError--source--__codelineno-0-41">41</a></span>
+<span class="normal"><a href="#ladon.networking.errors.TransientNetworkError--source--__codelineno-0-42">42</a></span>
+<span class="normal"><a href="#ladon.networking.errors.TransientNetworkError--source--__codelineno-0-43">43</a></span>
+<span class="normal"><a href="#ladon.networking.errors.TransientNetworkError--source--__codelineno-0-44">44</a></span>
+<span class="normal"><a href="#ladon.networking.errors.TransientNetworkError--source--__codelineno-0-45">45</a></span>
+<span class="normal"><a href="#ladon.networking.errors.TransientNetworkError--source--__codelineno-0-46">46</a></span>
+<span class="normal"><a href="#ladon.networking.errors.TransientNetworkError--source--__codelineno-0-47">47</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-37" name="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-37"></a><span class="k">class</span><span class="w"> </span><span class="nc">TransientNetworkError</span><span class="p">(</span><span class="n">HttpClientError</span><span class="p">):</span>
+<a id="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-38" name="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-38"></a><span class="w">    </span><span class="sd">"""Raised for connection-level transport failures (e.g. ConnectionError,</span>
+<a id="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-39" name="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-39"></a><span class="sd">    DNS resolution failure).</span>
+<a id="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-40" name="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-40"></a>
+<a id="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-41" name="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-41"></a><span class="sd">    Ladon retries these internally; by the time this error reaches the caller</span>
+<a id="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-42" name="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-42"></a><span class="sd">    all configured retries are exhausted.  Do not retry in this run — the</span>
+<a id="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-43" name="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-43"></a><span class="sd">    internal retry budget has already been spent.  ``retryable`` is ``True``</span>
+<a id="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-44" name="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-44"></a><span class="sd">    because a later run may succeed.</span>
+<a id="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-45" name="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-45"></a><span class="sd">    """</span>
+<a id="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-46" name="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-46"></a>
+<a id="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-47" name="ladon.networking.errors.TransientNetworkError--source--__codelineno-0-47"></a>    <span class="n">retryable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
 </code></pre></div></td></tr></table></div>
               </details>
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
 
     </div>
 
@@ -6561,6 +6613,17 @@ unparseable.</p>
               </div>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="ladon.networking.errors.RateLimitedError.retryable">retryable</span></code></td>
+            <td>
+                  <code><span title="bool">bool</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>True</code>, because a later run may succeed.</p>
+              </div>
+            </td>
+          </tr>
       </tbody>
     </table>
 
@@ -6573,15 +6636,7 @@ unparseable.</p>
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>src/ladon/networking/errors.py</code></summary>
-                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-42">42</a></span>
-<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-43">43</a></span>
-<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-44">44</a></span>
-<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-45">45</a></span>
-<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-46">46</a></span>
-<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-47">47</a></span>
-<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-48">48</a></span>
-<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-49">49</a></span>
-<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-50">50</a></span>
+                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-50">50</a></span>
 <span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-51">51</a></span>
 <span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-52">52</a></span>
 <span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-53">53</a></span>
@@ -6593,27 +6648,41 @@ unparseable.</p>
 <span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-59">59</a></span>
 <span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-60">60</a></span>
 <span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-61">61</a></span>
-<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-62">62</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-42" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-42"></a><span class="k">class</span><span class="w"> </span><span class="nc">RateLimitedError</span><span class="p">(</span><span class="n">HttpClientError</span><span class="p">):</span>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-43" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-43"></a><span class="w">    </span><span class="sd">"""Raised when all retries are exhausted due to HTTP-level rate limiting.</span>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-44" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-44"></a>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-45" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-45"></a><span class="sd">    Returned when the server responds with a status code in</span>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-46" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-46"></a><span class="sd">    ``HttpClientConfig.retry_on_status`` (default: 429, 503) and the retry</span>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-47" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-47"></a><span class="sd">    budget in ``HttpClientConfig.retries`` is exhausted.</span>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-48" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-48"></a>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-49" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-49"></a><span class="sd">    Attributes:</span>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-50" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-50"></a><span class="sd">        status_code: The HTTP status code that triggered rate limiting.</span>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-51" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-51"></a><span class="sd">        retry_after: The ``Retry-After`` delay in seconds parsed from the</span>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-52" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-52"></a><span class="sd">            final blocked response, or ``None`` if the header was absent or</span>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-53" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-53"></a><span class="sd">            unparseable.</span>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-54" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-54"></a><span class="sd">    """</span>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-55" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-55"></a>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-56" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-56"></a>    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">status_code</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">retry_after</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-57" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-57"></a>        <span class="n">msg</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"rate limited by server (HTTP </span><span class="si">{</span><span class="n">status_code</span><span class="si">}</span><span class="s2">)"</span>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-58" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-58"></a>        <span class="k">if</span> <span class="n">retry_after</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-59" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-59"></a>            <span class="n">msg</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">"; Retry-After: </span><span class="si">{</span><span class="n">retry_after</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2">s"</span>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-60" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-60"></a>        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-61" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-61"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">status_code</span> <span class="o">=</span> <span class="n">status_code</span>
-<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-62" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-62"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">retry_after</span> <span class="o">=</span> <span class="n">retry_after</span>
+<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-62">62</a></span>
+<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-63">63</a></span>
+<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-64">64</a></span>
+<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-65">65</a></span>
+<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-66">66</a></span>
+<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-67">67</a></span>
+<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-68">68</a></span>
+<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-69">69</a></span>
+<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-70">70</a></span>
+<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-71">71</a></span>
+<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-72">72</a></span>
+<span class="normal"><a href="#ladon.networking.errors.RateLimitedError--source--__codelineno-0-73">73</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-50" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-50"></a><span class="k">class</span><span class="w"> </span><span class="nc">RateLimitedError</span><span class="p">(</span><span class="n">HttpClientError</span><span class="p">):</span>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-51" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-51"></a><span class="w">    </span><span class="sd">"""Raised when all retries are exhausted due to HTTP-level rate limiting.</span>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-52" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-52"></a>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-53" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-53"></a><span class="sd">    Returned when the server responds with a status code in</span>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-54" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-54"></a><span class="sd">    ``HttpClientConfig.retry_on_status`` (default: 429, 503) and the retry</span>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-55" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-55"></a><span class="sd">    budget in ``HttpClientConfig.retries`` is exhausted.</span>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-56" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-56"></a>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-57" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-57"></a><span class="sd">    Attributes:</span>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-58" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-58"></a><span class="sd">        status_code: The HTTP status code that triggered rate limiting.</span>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-59" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-59"></a><span class="sd">        retry_after: The ``Retry-After`` delay in seconds parsed from the</span>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-60" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-60"></a><span class="sd">            final blocked response, or ``None`` if the header was absent or</span>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-61" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-61"></a><span class="sd">            unparseable.</span>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-62" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-62"></a><span class="sd">        retryable: ``True``, because a later run may succeed.</span>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-63" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-63"></a><span class="sd">    """</span>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-64" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-64"></a>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-65" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-65"></a>    <span class="n">retryable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-66" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-66"></a>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-67" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-67"></a>    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">status_code</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">retry_after</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-68" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-68"></a>        <span class="n">msg</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"rate limited by server (HTTP </span><span class="si">{</span><span class="n">status_code</span><span class="si">}</span><span class="s2">)"</span>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-69" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-69"></a>        <span class="k">if</span> <span class="n">retry_after</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-70" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-70"></a>            <span class="n">msg</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">"; Retry-After: </span><span class="si">{</span><span class="n">retry_after</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2">s"</span>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-71" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-71"></a>        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-72" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-72"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">status_code</span> <span class="o">=</span> <span class="n">status_code</span>
+<a id="ladon.networking.errors.RateLimitedError--source--__codelineno-0-73" name="ladon.networking.errors.RateLimitedError--source--__codelineno-0-73"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">retry_after</span> <span class="o">=</span> <span class="n">retry_after</span>
 </code></pre></div></td></tr></table></div>
               </details>
 
