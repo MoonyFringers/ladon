@@ -249,10 +249,10 @@ class TestRunnerHappyPath:
         http_client: HttpClient,
         config: RunConfig,
     ) -> None:
-        # No callback supplied — leaves_persisted equals leaves_consumed.
+        # No callback supplied — committed equals leaves_consumed.
         result = run_crawl(top_ref, plugin, http_client, config)
         assert result.leaves_consumed == 3
-        assert result.leaves_persisted == 3
+        assert result.committed == 3
         assert result.leaves_failed == 0
         assert result.errors == ()
 
@@ -282,7 +282,7 @@ class TestRunnerHappyPath:
         )
         assert on_leaf.call_count == 3
         assert result.leaves_consumed == 3
-        assert result.leaves_persisted == 3
+        assert result.committed == 3
 
     def test_on_leaf_receives_leaf_and_parent(
         self,
@@ -421,9 +421,9 @@ class TestRunnerErrors:
         p = _MockPlugin(refs)
         p.sink = _FailingSink()
         result = run_crawl(top_ref, p, http_client, config)
-        # No callback — leaves_persisted equals leaves_consumed (1 succeeded).
+        # No callback — committed equals leaves_consumed (1 succeeded).
         assert result.leaves_consumed == 1
-        assert result.leaves_persisted == 1
+        assert result.committed == 1
         assert result.leaves_failed == 1
         assert len(result.errors) == 1
         assert "ref[0]" in result.errors[0]
@@ -446,7 +446,7 @@ class TestRunnerErrors:
         p.sink = _AlwaysFailSink()
         result = run_crawl(top_ref, p, http_client, config)
         assert result.leaves_consumed == 0
-        assert result.leaves_persisted == 0
+        assert result.committed == 0
         assert result.leaves_failed == 3
         assert len(result.errors) == 3
 
@@ -476,7 +476,7 @@ class TestRunnerErrors:
         result = run_crawl(top_ref, p, http_client, config, on_leaf=on_leaf)
         assert on_leaf.call_count == 1
         assert result.leaves_consumed == 1
-        assert result.leaves_persisted == 1
+        assert result.committed == 1
         assert result.leaves_failed == 1
 
     def test_on_leaf_exception_is_non_fatal(
@@ -497,9 +497,9 @@ class TestRunnerErrors:
         )
         # All 3 leaves were consumed by the sink; all 3 on_leaf calls failed.
         # leaves_failed counts only sink.consume() failures — callback failures
-        # are reflected in leaves_consumed - leaves_persisted (= 3 here).
+        # are reflected in leaves_consumed - committed (= 3 here).
         assert result.leaves_consumed == 3
-        assert result.leaves_persisted == 0
+        assert result.committed == 0
         assert result.leaves_failed == 0
         assert len(result.errors) == 3
         assert all("callback failed" in e for e in result.errors)
@@ -526,9 +526,9 @@ class TestRunnerErrors:
         )
         # 3 leaves consumed; calls 1 and 3 persist successfully; call 2 fails.
         # leaves_failed == 0 because no sink.consume() failed; the one callback
-        # failure is visible via leaves_consumed - leaves_persisted == 1.
+        # failure is visible via leaves_consumed - committed == 1.
         assert result.leaves_consumed == 3
-        assert result.leaves_persisted == 2
+        assert result.committed == 2
         assert result.leaves_failed == 0
         assert len(result.errors) == 1
         assert "callback failed" in result.errors[0]
@@ -540,7 +540,7 @@ class TestRunnerErrors:
         config: RunConfig,
         child_refs: list[Ref],
     ) -> None:
-        """leaves_consumed + leaves_failed == total leaves in Phase 3, always."""
+        """Consumed and failed leaves add up when none is rejected or not ready."""
 
         # Scenario A: all succeed, no callback
         p = _MockPlugin(child_refs)

@@ -56,9 +56,10 @@ your application already owns one top-level ref.
 
 `run_plugin()` is the normal library entry point. It calls the plugin's
 `Source.discover()` once and returns aggregate counts plus one `RunResult` per
-discovered root. `RunConfig(leaf_limit=...)` applies to each root. If a later
-root raises a globally fatal error, earlier roots may already have persisted
-records through `on_leaf`, so make that callback idempotent before retrying.
+root that returned; a root that was not ready appears only in `roots`.
+`RunConfig(leaf_limit=...)` applies to each root. If a later root raises a fatal
+error, earlier roots may already have persisted records through `on_leaf`, so
+make that callback idempotent before retrying.
 
 See [Authoring Plugins](guides/authoring-plugins.md) for a complete sync and
 async example.

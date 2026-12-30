@@ -143,9 +143,10 @@ class TestMainDispatch:
         mock_result = RunResult(
             record=None,
             leaves_consumed=3,
-            leaves_persisted=3,
+            committed=3,
             leaves_failed=0,
             errors=(),
+            run_record=MagicMock(),
         )
 
         fake_plugin_cls = MagicMock(return_value=MagicMock())
@@ -281,9 +282,10 @@ class TestMainDispatch:
         mock_result = RunResult(
             record=None,
             leaves_consumed=0,
-            leaves_persisted=0,
+            committed=0,
             leaves_failed=1,
             errors=("ref[0]: something broke",),
+            run_record=MagicMock(),
         )
 
         fake_plugin_cls = MagicMock(return_value=MagicMock())

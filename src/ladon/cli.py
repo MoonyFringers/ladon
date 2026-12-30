@@ -173,7 +173,7 @@ def _cmd_run(args: argparse.Namespace) -> None:
 
         errors = read_errors(result)
         print(f"leaves_consumed   {result.leaves_consumed}")
-        print(f"leaves_persisted  {result.leaves_persisted}")
+        print(f"leaves_persisted  {result.committed}")
         print(f"leaves_failed     {result.leaves_failed}")
         print(f"errors            {len(errors)}")
         for err in errors:

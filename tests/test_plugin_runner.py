@@ -10,9 +10,14 @@ from typing import cast
 import pytest
 
 from ladon.networking.protocols import SyncHttpClientProtocol
-from ladon.plugins.errors import ExpansionNotReadyError, LeafUnavailableError
+from ladon.plugins.errors import (
+    AssetDownloadError,
+    ExpansionNotReadyError,
+    LeafUnavailableError,
+)
 from ladon.plugins.models import Expansion, Ref
 from ladon.plugins.protocol import CrawlPlugin, Expander, Sink, Source
+from ladon.run import RunStatus
 from ladon.runner import PluginRunResult, RunConfig, run_plugin
 
 
@@ -116,7 +121,7 @@ def test_runs_every_discovered_root_and_aggregates_results() -> None:
     assert result.top_refs == _refs()
     assert len(result.results) == 2
     assert result.leaves_consumed == 4
-    assert result.leaves_persisted == 4
+    assert result.committed == 4
     assert result.leaves_failed == 0
     assert result.errors == ()
 
@@ -135,7 +140,7 @@ def test_empty_discovery_returns_zero_count_aggregate() -> None:
     assert result.top_refs == ()
     assert result.results == ()
     assert result.leaves_consumed == 0
-    assert result.leaves_persisted == 0
+    assert result.committed == 0
     assert result.leaves_failed == 0
     assert result.errors == ()
 
@@ -156,7 +161,7 @@ def test_forwards_on_leaf_to_each_single_root_run() -> None:
         on_leaf=on_leaf,
     )
 
-    assert result.leaves_persisted == 4
+    assert result.committed == 4
     assert len(received) == 4
 
 
@@ -189,17 +194,21 @@ def test_aggregates_leaf_errors_with_root_index() -> None:
     assert result.results[1].errors == ("ref[1] consume failed: unavailable",)
 
 
-def test_globally_fatal_root_errors_propagate() -> None:
+def test_not_ready_roots_are_reported_not_raised() -> None:
     plugin = _Plugin(
         _refs(), expander=_Expander(ExpansionNotReadyError("later"))
     )
 
-    with pytest.raises(ExpansionNotReadyError, match="later"):
-        run_plugin(
-            cast(CrawlPlugin, plugin),
-            cast(SyncHttpClientProtocol, None),
-            RunConfig(),
-        )
+    result = run_plugin(
+        cast(CrawlPlugin, plugin),
+        cast(SyncHttpClientProtocol, None),
+        RunConfig(),
+    )
+
+    assert result.top_refs == ()
+    assert result.results == ()
+    assert [root.ref for root in result.roots] == list(_refs())
+    assert result.run_record.status is RunStatus.NOT_READY
 
 
 def test_later_fatal_root_preserves_earlier_callback_side_effects() -> None:
@@ -208,7 +217,7 @@ def test_later_fatal_root_preserves_earlier_callback_side_effects() -> None:
         _refs(),
         expander=_Expander(
             error_for=lambda ref: (
-                ExpansionNotReadyError("later")
+                AssetDownloadError("later")
                 if ref.url.endswith("top/2")
                 else None
             )
@@ -219,7 +228,7 @@ def test_later_fatal_root_preserves_earlier_callback_side_effects() -> None:
         assert isinstance(leaf, _Record)
         persisted.append(leaf.url)
 
-    with pytest.raises(ExpansionNotReadyError, match="later"):
+    with pytest.raises(AssetDownloadError, match="later"):
         run_plugin(
             cast(CrawlPlugin, plugin),
             cast(SyncHttpClientProtocol, None),

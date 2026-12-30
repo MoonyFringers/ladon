@@ -55,6 +55,12 @@ from .run import (
     CrawlFailure,
     EmptyDiscovery,
     InputDataError,
+    LeafOutcome,
+    LeafRejected,
+    Quarantined,
+    RootCounts,
+    RootOutcome,
+    RootStatus,
     RunContext,
     RunIdentity,
     RunSnapshot,
@@ -116,7 +122,14 @@ __all__ = [
     # Run record and discovery
     "RunSnapshot",
     "RunStatus",
+    "RootCounts",
+    "RootOutcome",
+    "RootStatus",
     "EmptyDiscovery",
+    # Leaf outcomes
+    "LeafOutcome",
+    "LeafRejected",
+    "Quarantined",
     # Run failures
     "CrawlFailure",
     "InputDataError",

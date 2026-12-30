@@ -691,7 +691,6 @@ class _Redeclared(RunResult):
     extra: int
 
 
-_RESULT = RunResult("top", 1, 1, 0, ("text",), failures=(_BRANCH,))
 _RECORD = RunSnapshot(
     run_id="run",
     run_id_generated=False,
@@ -705,18 +704,36 @@ _RECORD = RunSnapshot(
     started_at=_TS,
     discovered=1,
     roots_started=1,
+    roots_not_ready=0,
+    roots_skipped=0,
+    expanded=1,
+    selected=1,
+    committed=1,
+    failed=0,
+    callback_failed=0,
+    rejected=0,
+    quarantined=0,
+    deferred=0,
+    skipped=0,
+    consumed=1,
+    branch_failures=1,
     failures=(_BRANCH,),
+    observer_errors=0,
+    cancel_honoured=False,
     status=RunStatus.PARTIAL,
+    accounting_complete=True,
     finished_at=_TS,
 )
+_COMMON: dict[str, Any] = {"failures": (_BRANCH,), "run_record": _RECORD}
+_RESULT = RunResult("top", 1, 1, 0, ("text",), **_COMMON)
 _HOLDERS: list[Any] = [
     _RESULT,
     PluginRunResult(
-        ("top",), (_RESULT,), 1, 1, 0, ("text",), run_record=_RECORD
+        ("top",), (_RESULT,), 1, 1, 0, ("text",), run_record=_RECORD, roots=()
     ),
     _plan(("text",), (_BRANCH,)),
-    _WithRequiredField("top", 1, 1, 0, ("text",), 5, failures=(_BRANCH,)),
-    _Redeclared("top", 1, 1, 0, ("text",), 5, failures=(_BRANCH,)),
+    _WithRequiredField("top", 1, 1, 0, ("text",), 5, **_COMMON),
+    _Redeclared("top", 1, 1, 0, ("text",), 5, **_COMMON),
 ]
 
 every_holder = pytest.mark.parametrize(

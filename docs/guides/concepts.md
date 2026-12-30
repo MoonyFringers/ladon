@@ -38,21 +38,33 @@ Its counters describe separate parts of the pipeline:
 
 | Field | Meaning |
 |---|---|
-| `leaves_consumed` | Leaves whose `Sink.consume()` completed successfully, even if `on_leaf` later failed. |
-| `leaves_persisted` | Leaves for which both `Sink.consume()` and `on_leaf` completed. Without an `on_leaf` callback, this equals `leaves_consumed`. |
-| `leaves_failed` | Leaves whose `Sink.consume()` raised a non-fatal exception, whether a classified `LeafUnavailableError` or an unexpected exception. Callback failures are not included; find their count with `leaves_consumed - leaves_persisted`. |
+| `leaves_consumed` | Leaves whose `Sink.consume()` returned, even if the record was quarantined or `on_leaf` later failed. |
+| `committed` | Leaves for which both `Sink.consume()` and `on_leaf` completed. Without an `on_leaf` callback, a returned record is enough. |
+| `leaves_failed` | Leaves whose `Sink.consume()` failed, whether with a classified `LeafUnavailableError` or an unexpected exception. Callback failures are not included. |
 
-After `RunConfig.leaf_limit` is applied, the runner always maintains:
+These three are a summary. `result.run_record` has the complete accounting:
+after `RunConfig.leaf_limit` is applied, every selected leaf ends in exactly one
+of seven outcomes.
 
 ```text
-leaves_consumed + leaves_failed == total leaves passed to Phase 3
+selected == committed + failed + callback_failed + rejected
+            + quarantined + deferred + skipped
 ```
 
-For a successful, complete crawl, first make sure the call did not propagate
-an expansion error, then inspect `result.failures`. `leaves_failed == 0` alone
-is not sufficient: it says no Sink failed, but an earlier Expander branch may
-have been skipped. If your callback persists records, also check that
-`leaves_persisted == leaves_consumed`.
+So `leaves_consumed + leaves_failed` can be smaller than the number of leaves:
+rejected, deferred and skipped leaves are in neither. The
+[runner reference](../api/runner.md#leaf-outcomes) says what leads to each
+outcome. An interrupted run is the one exception to the rule, and has
+`accounting_complete=False`.
+
+`leaves_persisted` is the deprecated name of `committed`.
+
+To see whether a crawl succeeded, read `result.run_record.status`: it is `done`
+only if no leaf, callback or branch failed and every root was ready.
+`leaves_failed == 0` alone is not sufficient: it says no Sink failed, but an
+earlier Expander branch may have been skipped or a callback may have failed. If
+the call raises instead, the exception has the same record in its `run_record`
+attribute.
 
 `failures` is the complete per-run diagnostic list, with one `CrawlFailure` per
 problem. A skipped branch of a later Expander has `stage="expand"` and
@@ -89,11 +101,12 @@ text is preserved in `CrawlFailure.message` rather than being silently dropped.
 
 | Exception | Raise it when | Runner behaviour |
 |---|---|---|
-| `ExpansionNotReadyError` | The resource is not ready to expand, such as content that is not live. | Re-raises from any Expander and aborts the run. Retry on a later schedule, not within the same run. |
+| `ExpansionNotReadyError` | The resource is not ready to expand, such as content that is not live. | From any Expander or a Sink, stops the current root. A whole-plugin run continues with the next root; a single-root call re-raises it. Retry on a later schedule, not within the same run. |
 | `PartialExpansionError` | A valid response says the child list is incomplete. | From the first Expander, re-raises. From a later Expander, records the branch error and continues with siblings. |
 | `ChildListUnavailableError` | The child list cannot be retrieved or parsed into a usable list. | From the first Expander, re-raises. From a later Expander, records the branch error and continues with siblings. |
 | `LeafUnavailableError` | One leaf cannot be fetched or parsed. | Records a leaf error, increments `leaves_failed`, and continues with the next leaf, as for other non-fatal `Exception` values from `Sink.consume()`. |
 | `InputDataError` | A leaf was fetched, but the source's data cannot become a record, such as a withdrawn page. | From a Sink, as for `LeafUnavailableError`, with `reason_category="input_data"`. From any Expander, re-raises. |
+| `LeafRejected` | A leaf is not wanted, such as a duplicate or an item out of scope. | From a Sink, counts the leaf as `rejected`, logs the reason and continues. It is not a failure. |
 
 The first Expander produces the crawl root, so it has no sibling branch for
 the runner to isolate. At deeper levels, isolating a failed branch preserves
@@ -102,7 +115,8 @@ the rest of the tree. `PartialExpansionError` and
 was valid but incomplete, while the latter says there is no usable child list.
 
 `AssetDownloadError` is deliberately outside this recovery taxonomy. The
-runner does not recover from it: it propagates and aborts the run. If an asset
+runner does not recover from it: it propagates and aborts the run, and leaves
+that have not started are skipped. If an asset
 failure should be non-fatal for a plugin, catch it inside that plugin before
 returning from its Expander or Sink.
 

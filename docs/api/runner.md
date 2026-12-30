@@ -10,7 +10,7 @@ individual `RunResult` values and their aggregate counts. Use `run_crawl()` or
 needs to process one known root.
 
 All runners use the same `RunConfig`. Its `leaf_limit` is a per-root cap for
-whole-plugin runs. If a later root raises a globally fatal error, earlier
+whole-plugin runs. If a later root raises a fatal error, earlier
 roots may already have invoked `on_leaf`; persistence callbacks must therefore
 be idempotent when retrying `run_plugin()` or `async_run_plugin()`.
 
@@ -57,39 +57,112 @@ the context: `pool.submit(contextvars.copy_context().run, work)`.
 
 ## Run record
 
-`run_plugin()` and `async_run_plugin()` set `PluginRunResult.run_record`, a
-frozen `RunSnapshot` that says which run it was and how it ended. It holds the
-run identity, the plugin's `name` and optional `version` attribute, the Ladon
-version, the UTC start and finish times, `discovered`, `roots_started`, the
-`failures` of the whole run and its `status`. `top_ref` is `None` for a plugin
-run. The record is ignored when two results are compared.
+Every run that ends has a frozen `RunSnapshot`, called its run record. It says
+which run it was, what it counted and how it ended: the run identity, the
+plugin's `name` and optional `version` attribute, the Ladon version, UTC start
+and finish times, root and leaf counts, `failures` and `status`.
 
-For a run whose roots all returned, the first matching `status` applies:
+- `RunResult` and `PluginRunResult` have it in `run_record`. The results inside
+  a plugin run share the record of the whole run. It is ignored when two results
+  are compared.
+- An exception that ends a run has it in the attribute `run_record`. This holds
+  for every exception, `KeyboardInterrupt` and `asyncio.CancelledError`
+  included, unless the exception does not allow new attributes. When runs are
+  nested, the outer run's record replaces the inner one's.
+- Planning with a context is the first half of a run. If it raises, the run
+  ends there and the exception has the record; otherwise execution returns it,
+  with the time planning started as `started_at`. Planning without a context is
+  not a run and never has a record.
+
+```python
+try:
+    record = run_plugin(plugin, client, RunConfig()).run_record
+except Exception as exc:
+    record = getattr(exc, "run_record", None)
+    if record is None:  # for example a plugin without expanders
+        raise
+if record.status is not RunStatus.DONE:
+    alert(record)
+```
+
+### Leaf outcomes
+
+A leaf that is left after all filters and `leaf_limit` is *selected*. When
+`accounting_complete` is `True`, exactly one outcome holds for every selected
+leaf:
+
+| What happens | Outcome | Callback runs | In `failures` | Then |
+|---|---|---|---|---|
+| `consume()` returns and the callback succeeds, or there is none | `committed` | Yes | No | Continue |
+| The callback raises an `Exception` | `callback_failed` | Yes | Yes | Continue |
+| `consume()` returns `Quarantined(record, reason)` | `quarantined` | No | No | Continue |
+| `consume()` raises `LeafRejected(reason)` | `rejected` | No | No | Continue |
+| `consume()` raises `ExpansionNotReadyError` | `deferred` | No | No | Stop this root |
+| `consume()` raises `AssetDownloadError`, `PartialExpansionError` or `ChildListUnavailableError` | `failed` | No | Yes | Stop the run |
+| `consume()` raises another `Exception` | `failed` | No | Yes | Continue |
+| The leaf never reaches the sink | `skipped` | No | No | |
+
+The record has a count for each outcome, and
+
+```text
+selected == committed + failed + callback_failed + rejected
+            + quarantined + deferred + skipped
+```
+
+`consumed` is `committed + callback_failed + quarantined`. `expanded` counts the
+leaves found before any filter. It is `None` when a root's expansion did not
+finish, or for a plan made by hand that does not set it.
+
+After a `KeyboardInterrupt`, a cancellation or another non-`Exception` error,
+`accounting_complete` is `False`: leaves already admitted to the sink may have
+no outcome, so the counts are lower bounds.
+
+### Status
+
+The first matching row applies, to the run and to each root in
+`PluginRunResult.roots`. A leaf is *attempted* here if it is `committed`,
+`quarantined`, `failed` or `callback_failed`.
 
 | `status` | Condition |
 |---|---|
-| `failed` | Leaves were attempted and none completed its consume and callback pipeline |
-| `partial` | A leaf, a callback or a branch failed |
+| `failed` | A fatal error stopped the run |
+| `cancelled` | The run was interrupted |
+| `discovery_failed`, `discovery_empty` | See [Discovery outcomes](#discovery-outcomes) |
+| `failed` | Leaves were attempted, all of them failed, and no root was not ready |
+| `not_ready` | No started root was ready, and no leaf was committed or quarantined |
+| `partial` | A leaf, a callback or a branch failed, or a root was not ready |
 | `done` | Everything else |
 
-`discovery_failed` and `discovery_empty` are described below. `cancelled` and
-`not_ready` exist in `RunStatus` but no runner reports them yet. A fatal error
-from processing a root, or a not-ready error from an expander or the sink, still
-propagates, and there is no record. A not-ready error raised by an `on_leaf`
-callback is an ordinary callback failure. Raised by `discover()`, it is a
-discovery failure like any other `Exception`.
+Rejected leaves have no influence on the status, and a quarantined leaf counts
+as a success.
 
-```python
-result = run_plugin(plugin, client, RunConfig())
-if result.run_record.status is not RunStatus.DONE:
-    alert(result.run_record)
-```
+### What stops a run
+
+**Not ready.** `ExpansionNotReadyError` from an expander or the sink stops its
+root. `run_plugin()` and `async_run_plugin()` go on with the next root. The root
+that stopped is in `PluginRunResult.roots` and counted in the record, but it is
+in neither `top_refs` nor `results`. `run_crawl()`, planning and plan
+execution raise the error again. Raised by an `on_leaf` callback it is an
+ordinary callback failure, and raised by `discover()` a discovery failure, like
+any other `Exception`.
+
+**Fatal errors.** The three errors in the table above raised by the sink, any
+other `Exception` from the first expander, and any `Exception` from a later
+expander that does not just skip a branch stop the run and propagate. The
+remaining leaves are `skipped`, and `roots_skipped` counts the discovered roots
+that were not started.
+
+In the async runners, leaves already passed to the sink finish first, while
+queued ones are skipped. If several leaves raise, a non-`Exception` such as a
+cancellation propagates before any other. Next comes the fatal error that
+happened first, then the first `ExpansionNotReadyError`.
 
 ## Discovery outcomes
 
 Discovery is the call to `discover()` and the reading of the whole iterable it
 returns. An async source may return a lazy synchronous iterable, such as a
-generator, but not an async iterable.
+generator, but not an async iterable. `discovered` is 0 for a run without
+discovery.
 
 | Discovery | `status` | `discovered` | Roots |
 |---|---|---|---|
@@ -137,10 +210,10 @@ for failure in result.failures:
 - `parent_ref` is the ref that produced `ref`. It is `None` for the leaves of an
   executed plan, because a plan does not keep it.
 
-A fatal error propagates to the caller and is not in `failures`. A
-`PluginRunResult` has no `failures` of its own. `run_record.failures` covers the
-run: the discovery failure, or those of every root in root order. The `failures`
-of each entry in `results` cover one root.
+A `PluginRunResult` has no `failures` of its own. `run_record.failures` covers
+the whole run, in the order in which the failures were caught, and includes the
+fatal error that ended it. The `failures` of each entry in `results` cover one
+root. A rejected, quarantined or not-ready leaf is not a failure.
 
 `CrawlPlan.failures` holds the branches skipped during planning. Execution
 carries them into its result with their original `ts`, and raises `ValueError`
@@ -154,6 +227,9 @@ Ladon's runners keep the two in step. A result or plan that you construct by
 hand holds whatever you give it. When you execute a hand-made plan that has
 both, `failures` is authoritative and the strings are kept as given. A hand-made
 plan may also have only one of the two, and execution then derives the other.
+
+`leaves_persisted`, on `RunResult` and `PluginRunResult`, is the old name of
+`committed`. Reading it emits a `DeprecationWarning`.
 
 ## See also
 
@@ -195,6 +271,30 @@ typed plugin errors that determine runner recovery behaviour.
 ## RunStatus
 
 ::: ladon.run.RunStatus
+
+## RootOutcome
+
+::: ladon.run.RootOutcome
+
+## RootStatus
+
+::: ladon.run.RootStatus
+
+## RootCounts
+
+::: ladon.run.RootCounts
+
+## LeafOutcome
+
+::: ladon.run.LeafOutcome
+
+## LeafRejected
+
+::: ladon.run.LeafRejected
+
+## Quarantined
+
+::: ladon.run.Quarantined
 
 ## EmptyDiscovery
 

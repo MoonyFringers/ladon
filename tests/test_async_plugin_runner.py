@@ -23,6 +23,7 @@ from ladon.plugins.errors import (
     LeafUnavailableError,
 )
 from ladon.plugins.models import Expansion, Ref
+from ladon.run import RunStatus
 from ladon.runner import PluginRunResult, RunConfig
 
 
@@ -130,7 +131,7 @@ async def test_runs_every_discovered_root_and_aggregates_results() -> None:
     assert result.top_refs == _refs()
     assert len(result.results) == 2
     assert result.leaves_consumed == 4
-    assert result.leaves_persisted == 4
+    assert result.committed == 4
     assert result.leaves_failed == 0
     assert result.errors == ()
 
@@ -149,7 +150,7 @@ async def test_empty_discovery_returns_zero_count_aggregate() -> None:
     assert result.top_refs == ()
     assert result.results == ()
     assert result.leaves_consumed == 0
-    assert result.leaves_persisted == 0
+    assert result.committed == 0
     assert result.leaves_failed == 0
     assert result.errors == ()
 
@@ -170,7 +171,7 @@ async def test_forwards_on_leaf_to_each_single_root_run() -> None:
         on_leaf=on_leaf,
     )
 
-    assert result.leaves_persisted == 4
+    assert result.committed == 4
     assert len(received) == 4
 
 
@@ -203,17 +204,21 @@ async def test_aggregates_leaf_errors_with_root_index() -> None:
     assert result.results[1].errors == ("ref[1] consume failed: unavailable",)
 
 
-async def test_globally_fatal_root_errors_propagate() -> None:
+async def test_not_ready_roots_are_reported_not_raised() -> None:
     plugin = _AsyncPlugin(
         _refs(), expander=_AsyncExpander(ExpansionNotReadyError("later"))
     )
 
-    with pytest.raises(ExpansionNotReadyError, match="later"):
-        await async_run_plugin(
-            cast(AsyncCrawlPlugin, plugin),
-            cast(AsyncHttpClientProtocol, None),
-            RunConfig(),
-        )
+    result = await async_run_plugin(
+        cast(AsyncCrawlPlugin, plugin),
+        cast(AsyncHttpClientProtocol, None),
+        RunConfig(),
+    )
+
+    assert result.top_refs == ()
+    assert result.results == ()
+    assert [root.ref for root in result.roots] == list(_refs())
+    assert result.run_record.status is RunStatus.NOT_READY
 
 
 async def test_asset_download_error_from_root_sink_propagates() -> None:
@@ -251,7 +256,7 @@ async def test_later_fatal_root_preserves_earlier_callback_side_effects() -> (
         _refs(),
         expander=_AsyncExpander(
             error_for=lambda ref: (
-                ExpansionNotReadyError("later")
+                AssetDownloadError("later")
                 if ref.url.endswith("top/2")
                 else None
             )
@@ -262,7 +267,7 @@ async def test_later_fatal_root_preserves_earlier_callback_side_effects() -> (
         assert isinstance(leaf, _Record)
         persisted.append(leaf.url)
 
-    with pytest.raises(ExpansionNotReadyError, match="later"):
+    with pytest.raises(AssetDownloadError, match="later"):
         await async_run_plugin(
             cast(AsyncCrawlPlugin, plugin),
             cast(AsyncHttpClientProtocol, None),

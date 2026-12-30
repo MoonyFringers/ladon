@@ -160,7 +160,7 @@ def _assert_no_roots(result: PluginRunResult) -> None:
     assert result.top_refs == ()
     assert result.results == ()
     assert result.leaves_consumed == 0
-    assert result.leaves_persisted == 0
+    assert result.committed == 0
     assert result.leaves_failed == 0
     assert result.run_record.roots_started == 0
 
@@ -210,8 +210,24 @@ def test_refs_found(api: _Sync, make: Any) -> None:
         started_at=record.started_at,
         discovered=2,
         roots_started=2,
+        roots_not_ready=0,
+        roots_skipped=0,
+        expanded=4,
+        selected=4,
+        committed=4,
+        failed=0,
+        callback_failed=0,
+        rejected=0,
+        quarantined=0,
+        deferred=0,
+        skipped=0,
+        consumed=4,
+        branch_failures=0,
         failures=(),
+        observer_errors=0,
+        cancel_honoured=False,
         status=RunStatus.DONE,
+        accounting_complete=True,
         finished_at=record.finished_at,
     )
     assert record.started_at.utcoffset() == timedelta(0)

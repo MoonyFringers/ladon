@@ -115,11 +115,12 @@ specific meaning that tells the runner exactly what to do:
 
 | Exception | Meaning | Runner behaviour |
 |---|---|---|
-| `ExpansionNotReadyError` | Resource not ready yet | Abort the run; retry next schedule |
+| `ExpansionNotReadyError` | Resource not ready yet | Stop this root; a plugin run continues with the next one. Retry next schedule |
 | `PartialExpansionError` | Child list incomplete | **First expander:** abort the run (re-raised to caller). **Non-first expander:** log and skip the branch. |
 | `ChildListUnavailableError` | Child list unreachable | **First expander:** abort the run (re-raised to caller). **Non-first expander:** log and skip the branch. |
 | `LeafUnavailableError` | Leaf fetch failed | Log, record the failure, and continue, as for other non-fatal Sink exceptions |
 | `InputDataError` | Source data cannot become a record | **Sink:** as for `LeafUnavailableError`. **Any expander:** abort the run (re-raised to caller). |
+| `LeafRejected` | Leaf is not wanted | **Sink:** count it as rejected and continue; not a failure |
 
 Your plugin raises the right typed exception when it can. During leaf
 processing, the runner also records unexpected `Exception` values in
@@ -145,8 +146,8 @@ result = run_crawl(
 )
 ```
 
-`on_leaf` fires after every successful Sink call. If the Sink raises, `on_leaf`
-is never called for that leaf. What you do in `on_leaf` — write to a database,
+`on_leaf` fires after every successful Sink call. If the Sink raises, or returns
+a record wrapped in `Quarantined`, `on_leaf` is never called for that leaf. What you do in `on_leaf` — write to a database,
 append to a file, stream to S3, print to stdout — is entirely up to you.
 
 ## What Ladon provides for free

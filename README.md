@@ -164,6 +164,10 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
+`result.run_record` says how the run ended and what happened to every root and
+leaf. An exception that ends a run carries the same record in its `run_record`
+attribute.
+
 `AsyncHttpClient` mirrors all policies of `HttpClient` (retries, backoff,
 Retry-After, circuit breaker, proxy rotation, auth) using `httpx` as the
 backend. Adapters implement `AsyncCrawlPlugin`, `AsyncSource`, `AsyncExpander`,
