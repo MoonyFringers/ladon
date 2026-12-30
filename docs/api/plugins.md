@@ -21,8 +21,10 @@ nothing to crawl. The result's `run_record` tells a failed or unexplained empty
 discovery apart from a clean run; see
 [Discovery outcomes](runner.md#discovery-outcomes).
 
-`RunConfig.leaf_limit` applies separately to every discovered root. If a
-later root raises a globally fatal error, earlier roots may already have run
+`RunConfig.leaf_limit` applies separately to every discovered root. A root that
+is not ready does not stop the others; see
+[What stops a run](runner.md#what-stops-a-run). If a later root raises a fatal
+error, earlier roots may already have run
 their `on_leaf` callback; make that callback idempotent when retrying a whole
 plugin run.
 
@@ -51,6 +53,9 @@ methods and accept `AsyncHttpClientProtocol` instead of
 
 A Sink or callback can also raise
 [`InputDataError`](runner.md#inputdataerror), which marks the failure as caused
-by the source's data.
+by the source's data. A Sink can raise
+[`LeafRejected`](runner.md#leafrejected) for a leaf that is not wanted, or
+return [`Quarantined`](runner.md#quarantined) with a record that must not reach
+the callback.
 
 ::: ladon.plugins.errors

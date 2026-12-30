@@ -14,12 +14,20 @@ from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Literal, cast
+from typing import Generic, Literal, cast
+
+from typing_extensions import TypeVar
 
 __all__ = [
     "CrawlFailure",
     "EmptyDiscovery",
     "InputDataError",
+    "LeafOutcome",
+    "LeafRejected",
+    "Quarantined",
+    "RootCounts",
+    "RootOutcome",
+    "RootStatus",
     "RunContext",
     "RunIdentity",
     "RunSnapshot",
@@ -111,6 +119,7 @@ class BoundRun:
 
     context: RunContext
     identity: RunIdentity
+    started_at: datetime
 
 
 _current_run: ContextVar[RunIdentity | None] = ContextVar(
@@ -204,6 +213,49 @@ class InputDataError(Exception):
             self.retryable = retryable
 
 
+class LeafRejected(Exception):
+    """Raised by ``Sink.consume()`` for a leaf that is not wanted.
+
+    Examples are a duplicate or an item outside the crawl's scope. The leaf
+    counts as ``rejected``, which is neither a success nor a failure: no
+    callback runs and there is no :class:`CrawlFailure`. ``reason`` is logged.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+QuarantinedRecordT_co = TypeVar(
+    "QuarantinedRecordT_co", covariant=True, default=object
+)
+
+
+@dataclass(frozen=True)
+class Quarantined(Generic[QuarantinedRecordT_co]):
+    """Returned by ``Sink.consume()`` with a record that needs a check first.
+
+    The leaf counts as ``quarantined``, which is a successful consume, but the
+    callback does not run. The runner does not keep ``record``: a sink that
+    needs it later must store it before returning.
+    """
+
+    record: QuarantinedRecordT_co = field(hash=False)
+    reason: str
+
+
+LeafOutcome = Literal[
+    "committed",
+    "failed",
+    "callback_failed",
+    "rejected",
+    "quarantined",
+    "deferred",
+    "skipped",
+]
+"""How a selected leaf ended. Every leaf has exactly one outcome."""
+
+
 @dataclass(frozen=True)
 class CrawlFailure:
     """One failure of a run, as found in ``RunResult.failures``.
@@ -251,10 +303,7 @@ class EmptyDiscovery:
 
 
 class RunStatus(StrEnum):
-    """How a run ended.
-
-    ``CANCELLED`` and ``NOT_READY`` are not reported by any runner yet.
-    """
+    """How a run ended."""
 
     DONE = "done"
     FAILED = "failed"
@@ -265,27 +314,116 @@ class RunStatus(StrEnum):
     NOT_READY = "not_ready"
 
 
-@dataclass(frozen=True, kw_only=True)
-class RunSnapshot:
-    """Terminal record of a run, as found in ``PluginRunResult.run_record``.
+class RootStatus(StrEnum):
+    """How one root ended: a :class:`RunStatus` value, or ``SKIPPED``.
 
-    The refs in ``failures`` and ``top_ref`` are the adapter's own objects, not
-    copies.
+    ``SKIPPED`` is a root that was discovered but never started.
+    """
+
+    DONE = "done"
+    FAILED = "failed"
+    PARTIAL = "partial"
+    DISCOVERY_FAILED = "discovery_failed"
+    DISCOVERY_EMPTY = "discovery_empty"
+    CANCELLED = "cancelled"
+    NOT_READY = "not_ready"
+    SKIPPED = "skipped"
+
+
+@dataclass(frozen=True, kw_only=True)
+class RootCounts:
+    """Leaf accounting of one root.
+
+    The fields have the meaning they have in :class:`RunSnapshot`, for one root
+    only. ``not_ready`` tells whether the root met an
+    ``ExpansionNotReadyError``.
+    """
+
+    not_ready: bool
+    cancel_honoured: bool
+    expanded: int | None
+    selected: int
+    committed: int
+    failed: int
+    callback_failed: int
+    rejected: int
+    quarantined: int
+    deferred: int
+    skipped: int
+    consumed: int
+    branch_failures: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class RootOutcome:
+    """How one discovered root ended, as found in ``PluginRunResult.roots``.
 
     Attributes:
-        run_id, run_id_generated, parent_run_id, attempt, labels: As in
-            :class:`RunIdentity`.
+        index: Position of the root in discovery order, from 0.
+        ref: The discovered ref.
+        status: How the root ended.
+        record: The first expander's record, or ``None`` if there is none.
+    """
+
+    index: int
+    ref: object = field(hash=False)
+    status: RootStatus
+    record: object | None = field(hash=False)
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunSnapshot:
+    """Terminal record of a run.
+
+    Found in the ``run_record`` attribute of ``RunResult``,
+    ``PluginRunResult`` and any exception that a run ended with. The refs in
+    ``failures`` and ``top_ref`` are the adapter's own objects, not copies.
+
+    Every selected leaf has one outcome, so with ``accounting_complete``::
+
+        selected == committed + failed + callback_failed + rejected
+                    + quarantined + deferred + skipped
+
+    Attributes:
+        run_id: Identity of the run, as in :class:`RunIdentity`.
+        run_id_generated: Whether Ladon generated ``run_id``.
+        parent_run_id: The related run, if one was given.
+        attempt: The attempt number.
+        labels: Read-only copy of the caller's labels.
         plugin_name: The plugin's ``name``.
         adapter_version: The plugin's optional ``version`` attribute.
         ladon_version: Version of Ladon.
-        top_ref: The single root ref; ``None`` for a plugin run.
-        started_at: When the run started, in UTC.
+        top_ref: The single root ref; ``None`` for a plugin run, or for a plan
+            that does not say.
+        started_at: When the run started, in UTC. A run planned with a context
+            starts when planning does.
         discovered: Refs yielded by discovery, including any discarded
-            because discovery failed afterwards.
+            because discovery failed afterwards. 0 without discovery.
         roots_started: Roots that were run.
-        failures: The discovery failure, or each root's failures in root
-            order.
+        roots_not_ready: Started roots that met an ``ExpansionNotReadyError``,
+            whatever their status.
+        roots_skipped: Discovered roots that were never started. Their leaves
+            are not counted anywhere.
+        expanded: Leaves found, before any filter or limit. ``None`` if the
+            expansion of a root did not finish, or a plan does not say.
+        selected: Leaves left after all filters and limits.
+        committed: Leaves whose consume and callback both completed.
+        failed: Leaves whose consume failed, fatal errors included.
+        callback_failed: Leaves whose callback failed.
+        rejected: Leaves for which the sink raised :class:`LeafRejected`.
+        quarantined: Leaves for which the sink returned :class:`Quarantined`.
+        deferred: Leaves for which the sink raised ``ExpansionNotReadyError``.
+        skipped: Selected leaves that never reached the sink.
+        consumed: ``committed + callback_failed + quarantined``.
+        branch_failures: Branches skipped because an expander failed.
+        failures: Every failure, in the order in which they were caught. A
+            fatal error is included.
+        observer_errors: Always 0 in this version.
+        cancel_honoured: Always ``False`` in this version.
         status: How the run ended.
+        accounting_complete: ``False`` when a ``KeyboardInterrupt``, a
+            cancellation or another non-``Exception`` interrupted the run. The
+            counts are then lower bounds.
         finished_at: When the run finished, in UTC.
     """
 
@@ -301,8 +439,24 @@ class RunSnapshot:
     started_at: datetime
     discovered: int
     roots_started: int
+    roots_not_ready: int
+    roots_skipped: int
+    expanded: int | None
+    selected: int
+    committed: int
+    failed: int
+    callback_failed: int
+    rejected: int
+    quarantined: int
+    deferred: int
+    skipped: int
+    consumed: int
+    branch_failures: int
     failures: tuple[CrawlFailure, ...]
+    observer_errors: int
+    cancel_honoured: bool
     status: RunStatus
+    accounting_complete: bool
     finished_at: datetime
 
     def __post_init__(self) -> None:
@@ -338,12 +492,17 @@ def make_failure(
     """Internal: describe ``exc``, which was caught just now."""
     # First: str() and the retryable lookup run adapter code, which may be slow.
     ts = datetime.now(UTC)
+    try:
+        message = str(exc)
+    except (Exception, asyncio.CancelledError):
+        # A second error here would replace the one the run has to propagate.
+        message = f"<{type(exc).__name__} without a readable message>"
     return CrawlFailure(
         stage=stage,
         ref=ref,
         parent_ref=parent_ref,
         exc_type=type(exc).__name__,
-        message=str(exc),
+        message=message,
         reason_category=(
             "input_data"
             if isinstance(exc, InputDataError)

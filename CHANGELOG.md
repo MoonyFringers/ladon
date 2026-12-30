@@ -16,6 +16,19 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `PluginRunResult.run_record` is a `RunSnapshot` with the run identity, plugin
   and Ladon versions, times, discovery and root counts, failures and a
   `RunStatus`. A discovery error is a `CrawlFailure` with `stage="discover"`.
+- **Leaf accounting** (ADR-017, #194) — `RunSnapshot` counts roots and gives
+  every selected leaf exactly one outcome: `committed`, `failed`,
+  `callback_failed`, `rejected`, `quarantined`, `deferred` or `skipped`. All
+  runners set it, also as `RunResult.run_record`. An exception that ends a run
+  carries it in the attribute `run_record`, `KeyboardInterrupt` and cancellation
+  included.
+- **`LeafRejected` and `Quarantined`** — a sink raises `LeafRejected(reason)` for
+  a leaf that is not wanted, which is no failure, and returns
+  `Quarantined(record, reason)` to keep a doubtful record from the callback.
+- **`PluginRunResult.roots`** — one `RootOutcome` with a `RootStatus` for every
+  discovered root.
+- **`CrawlPlan.top_ref` and `CrawlPlan.expanded`** — the planned ref and the
+  number of leaves found before filtering.
 - **Generic SES protocol types** — `Ref[RawT]`,
   `Expansion[RecordT, ChildRawT]`, `Source`, `Expander`, `Sink`,
   `CrawlPlugin`, and `CrawlPlan` now preserve concrete adapter types under
@@ -46,7 +59,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Structured failures** (ADR-017, #193) — `RunResult.failures` and
   `CrawlPlan.failures` hold one `CrawlFailure` per skipped branch, failed leaf
   or failed callback, with its stage, refs, exception, category, `retryable`
-  flag and UTC time. Fatal errors still propagate and are not recorded.
+  flag and UTC time. Fatal errors still propagate; they are recorded in
+  `run_record.failures`.
   `execute_plan*()` raises `ValueError` for a plan holding anything but isolated
   expansion failures.
 - **`InputDataError`** — raise it from a sink when the source's data is at
@@ -69,16 +83,37 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`Source.discover()` and `AsyncSource.discover()`** return
   `Iterable[RefT] | EmptyDiscovery` instead of `Sequence[RefT]`. Code that
   calls them through the protocol must handle the marker.
-- **`PluginRunResult.run_record`** is a required keyword-only argument of the
-  constructor and of `from_runs()`.
+- **Constructors of the results** — `run_record` is a required keyword-only
+  argument of `RunResult`, `PluginRunResult` and `PluginRunResult.from_runs()`,
+  and `roots` of the latter two. The field `leaves_persisted` is now called
+  `committed`, in the same position. The new fields of `RunSnapshot` are
+  required too.
+- **A root that is not ready no longer aborts a plugin run** — `run_plugin()`
+  and `async_run_plugin()` continue with the next root instead of raising
+  `ExpansionNotReadyError`. The root is reported in `roots` and `run_record`, but
+  not in `top_refs` and `results`. `run_crawl()`, planning and plan execution
+  still raise.
+- **`Sink.consume()` and `AsyncSink.consume()`** return
+  `RecordT | Quarantined[RecordT]`. Existing sinks still conform. Code that calls
+  them through the protocol must handle the wrapper.
+- **Async leaves stop early** — after a fatal error, `ExpansionNotReadyError`
+  or an interruption, leaves that are still queued no longer reach the sink.
+- **Which async error is raised** — if several leaves raise, the fatal error
+  that happened first propagates, instead of the first in source order. It also
+  wins over an `ExpansionNotReadyError`. Cancellation and other non-`Exception`
+  errors still come first.
 
 ### Changed
 
 - **`resolve_multi()` without `run_id`** uses the current run's ID inside a run,
   instead of a fresh UUID per call. Outside a run nothing changes.
+- **`RunRecord.status`** accepts every `RunStatus` value besides `"running"`.
 
 ### Deprecated
 
+- **`leaves_persisted`** on `RunResult` and `PluginRunResult` — use `committed`.
+  Reading it emits a `DeprecationWarning` and keeps working for one minor
+  release.
 - **`FetchPredicate.accepts() -> bool`** — use `evaluate() -> Verdict` instead.
   The boolean API remains supported for one full minor release and emits a
   `DeprecationWarning` on every legacy invocation.

@@ -5,6 +5,10 @@ typed because they describe tree completeness; non-fatal Phase-3 exceptions
 are recorded independently so one bad leaf does not discard the rest of a run.
 """
 
+from __future__ import annotations
+
+from ..run import RunSnapshot
+
 
 class PluginError(Exception):
     """Base class for all plugin-level errors."""
@@ -13,10 +17,19 @@ class PluginError(Exception):
 class ExpansionNotReadyError(PluginError):
     """The ref is not yet ready to be expanded (e.g. content not live).
 
-    The runner should skip this ref without writing to DB or disk.
+    From an expander or a sink it stops the root being processed: leaves
+    already admitted finish, the others are skipped. A plugin run continues
+    with its next root. ``run_crawl()``, planning, plan execution and their
+    async counterparts raise the error again.
+
     Do not retry during the same run; the ref will be discovered again
     on the next scheduled run.
+
+    ``run_record`` is the record of the run that raised this error. It is
+    ``None`` when no run did, for example in planning without a context.
     """
+
+    run_record: RunSnapshot | None = None
 
 
 class PartialExpansionError(PluginError):
@@ -38,8 +51,9 @@ class PartialExpansionError(PluginError):
 class ChildListUnavailableError(PluginError):
     """The child list could not be retrieved.
 
-    Fatal for this ref's run. Raised when the network request succeeded
-    but the response cannot be parsed into a usable child list.
+    Raised when the network request succeeded but the response cannot be
+    parsed into a usable child list. Fatal from the first expander; from a
+    later one the affected branch is skipped.
     Always fatal from a Sink because Phase 3 has no branch to isolate.
     """
 

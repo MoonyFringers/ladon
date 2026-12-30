@@ -240,7 +240,7 @@ class TestRunCrawlExceptionSemantics:
             result = run_crawl(top_ref, plugin, None, RunConfig())  # type: ignore[arg-type]
 
         assert result.leaves_consumed == 2
-        assert result.leaves_persisted == 2
+        assert result.committed == 2
         assert result.leaves_failed == 1
         assert result.errors == ("ref[1] consume failed: parser bug",)
         assert caplog.records[0].getMessage() == (
@@ -583,7 +583,7 @@ class TestExecutePlanSync:
         plan = plan_crawl_sync(top_ref, plugin, None)  # type: ignore[arg-type]
         result = execute_plan_sync(plan, plugin, None, RunConfig())  # type: ignore[arg-type]
         assert result.leaves_consumed == 3
-        assert result.leaves_persisted == 3
+        assert result.committed == 3
         assert result.leaves_failed == 0
 
     def test_run_crawl_uses_direct_parent_from_second_expander(
@@ -701,7 +701,7 @@ class TestExecutePlanSync:
             )
 
         assert result.leaves_consumed == 2
-        assert result.leaves_persisted == 2
+        assert result.committed == 2
         assert result.leaves_failed == 1
         assert result.errors == ("ref[1] consume failed: parser bug",)
         assert progress_calls == [(1, 3), (2, 3), (3, 3)]
@@ -818,7 +818,7 @@ class TestExecutePlanSync:
             on_planned_leaf=bad_callback,
         )
         assert result.leaves_consumed == 3
-        assert result.leaves_persisted == 0
+        assert result.committed == 0
         assert result.leaves_failed == 0
         assert len(result.errors) == 3
         for err in result.errors:
@@ -883,12 +883,12 @@ class TestExecutePlanSync:
         )
         assert progress_calls == [(1, 1)]
 
-    def test_no_on_leaf_leaves_persisted_equals_consumed(
+    def test_no_on_leaf_committed_equals_consumed(
         self, top_ref: Ref, plugin: _MockPlugin
     ) -> None:
         plan = plan_crawl_sync(top_ref, plugin, None)  # type: ignore[arg-type]
         result = execute_plan_sync(plan, plugin, None, RunConfig())  # type: ignore[arg-type]
-        assert result.leaves_persisted == result.leaves_consumed
+        assert result.committed == result.leaves_consumed
 
     def test_empty_plan_returns_zero_result(self, plugin: _MockPlugin) -> None:
         plan = CrawlPlan(
@@ -898,7 +898,7 @@ class TestExecutePlanSync:
         )
         result = execute_plan_sync(plan, plugin, None, RunConfig())  # type: ignore[arg-type]
         assert result.leaves_consumed == 0
-        assert result.leaves_persisted == 0
+        assert result.committed == 0
         assert result.leaves_failed == 0
         assert result.errors == ("branch err",)
 

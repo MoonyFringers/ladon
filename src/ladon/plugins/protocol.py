@@ -27,7 +27,7 @@ from typing import runtime_checkable
 from typing_extensions import Any, Protocol, TypeVar
 
 from ..networking.protocols import SyncHttpClientProtocol
-from ..run import EmptyDiscovery
+from ..run import EmptyDiscovery, Quarantined
 from .models import Expansion
 
 SourceRefT_co = TypeVar("SourceRefT_co", covariant=True, default=object)
@@ -97,15 +97,20 @@ class Sink(Protocol[SinkRefT_contra, SinkRecordT_co]):
 
     def consume(
         self, ref: SinkRefT_contra, client: SyncHttpClientProtocol
-    ) -> SinkRecordT_co:
+    ) -> SinkRecordT_co | Quarantined[SinkRecordT_co]:
         """Fetch and parse one leaf ref, returning a complete record.
 
         Context for the leaf (e.g. parent data) flows through
         ``ref.raw`` — no parent-record parameter is needed here.
 
+        Return :class:`~ladon.run.Quarantined` around the record to keep it
+        from the callback.
+
         Raises:
             LeafUnavailableError: ref could not be fetched or parsed.
             InputDataError: the source's data cannot become a record.
+            LeafRejected: the leaf is not wanted; it is not a failure.
+            ExpansionNotReadyError: not ready yet; stops this root.
         """
         ...
 

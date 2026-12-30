@@ -27,7 +27,7 @@ from typing import runtime_checkable
 from typing_extensions import Any, Protocol, TypeVar
 
 from ..networking.protocols import AsyncHttpClientProtocol
-from ..run import EmptyDiscovery
+from ..run import EmptyDiscovery, Quarantined
 from .models import Expansion
 
 AsyncSourceRefT_co = TypeVar(
@@ -107,15 +107,20 @@ class AsyncSink(Protocol[AsyncSinkRefT_contra, AsyncSinkRecordT_co]):
 
     async def consume(
         self, ref: AsyncSinkRefT_contra, client: AsyncHttpClientProtocol
-    ) -> AsyncSinkRecordT_co:
+    ) -> AsyncSinkRecordT_co | Quarantined[AsyncSinkRecordT_co]:
         """Fetch and parse one leaf ref, returning a complete record.
 
         Context for the leaf flows through ``ref.raw`` — no parent-record
         parameter is needed here.
 
+        Return :class:`~ladon.run.Quarantined` around the record to keep it
+        from the callback.
+
         Raises:
             LeafUnavailableError: ref could not be fetched or parsed.
             InputDataError: the source's data cannot become a record.
+            LeafRejected: the leaf is not wanted; it is not a failure.
+            ExpansionNotReadyError: not ready yet; stops this root.
         """
         ...
 

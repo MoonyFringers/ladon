@@ -5,17 +5,20 @@ The runner drives the crawl loop for a single top-level ref:
      produced by the previous one (multi-level tree traversal).
   2. For each leaf ref produced by the last expander, call
      plugin.sink.consume().
-  3. Invoke ``on_leaf`` callback after each successful consume.
+  3. Invoke ``on_leaf`` callback after each successful consume, unless the
+     sink quarantined the record.
 
 Persistence (DB writes, file serialization) is the caller's
 responsibility and is injected via the ``on_leaf`` callback. The runner
 itself has no DB dependency.
 
-``ExpansionNotReadyError`` is assumed to be a globally premature
-condition: when any expander raises it, the run is aborted immediately
-and the exception propagates to the caller. The caller must treat it as
-"not yet ready" and schedule a retry on the next run — it is never
-silently swallowed or converted into a partial result.
+``ExpansionNotReadyError`` stops the root that raised it, from an expander or
+from the sink. ``run_plugin`` continues with the next root; the single-root
+functions raise it again, with the run record attached, and the caller should
+retry on a later schedule.
+
+What a run counts, and the status and record that follow from it, is in
+``ladon._accounting``. The async runner shares it, and the helpers below.
 
 The plan/execute split (v0.3):
   ``plan_crawl_sync`` runs Phase 1 only and returns a ``CrawlPlan``.
@@ -32,16 +35,21 @@ from __future__ import annotations
 import logging
 import sys
 import warnings
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
-from typing import Any, Callable, Generic, Protocol, cast
+from datetime import datetime
+from typing import Any, Callable, Generic
 
 from typing_extensions import TypeVar
 
+from ladon._accounting import (
+    FATAL_PLUGIN_ERRORS,
+    Leaf,
+    RootState,
+    RunState,
+)
 from ladon.networking.protocols import SyncHttpClientProtocol
 from ladon.plugins.errors import (
-    AssetDownloadError,
     ChildListUnavailableError,
     ExpansionNotReadyError,
     LeafUnavailableError,
@@ -51,14 +59,14 @@ from ladon.plugins.protocol import CrawlPlugin
 from ladon.run import (
     BoundRun,
     CrawlFailure,
-    EmptyDiscovery,
     InputDataError,
+    LeafOutcome,
+    Quarantined,
+    RootOutcome,
     RunContext,
     RunIdentity,
     RunSnapshot,
-    RunStatus,
     bind_run,
-    make_failure,
     make_identity,
     run_id_filter,
 )
@@ -73,13 +81,6 @@ OnPlannedLeafCallback = Callable[[LeafRecordT, PlannedLeafRefT], None]
 
 logger = logging.getLogger(__name__)
 logger.addFilter(run_id_filter)
-
-FATAL_PLUGIN_ERRORS = (
-    AssetDownloadError,
-    ExpansionNotReadyError,
-    PartialExpansionError,
-    ChildListUnavailableError,
-)
 
 
 def log_leaf_exception(
@@ -110,6 +111,113 @@ def log_leaf_exception(
             "error_type": type(exc).__name__,
         },
     )
+
+
+def log_leaf_problem(
+    log: logging.Logger,
+    plugin_name: str,
+    index: int,
+    leaf: Leaf,
+    outcome: LeafOutcome,
+    exc: Exception,
+    *,
+    planned: bool,
+) -> None:
+    """Internal: log a leaf whose consume or callback raised."""
+    level = logging.WARNING
+    if outcome == "callback_failed":
+        what = f"{'on_planned_leaf' if planned else 'on_leaf'} callback failed"
+    elif outcome == "rejected":
+        level, what = logging.INFO, "leaf rejected"
+    elif outcome == "deferred":
+        level, what = logging.INFO, "leaf not ready"
+    elif isinstance(exc, LeafUnavailableError) and not isinstance(
+        exc, FATAL_PLUGIN_ERRORS
+    ):
+        what = "leaf unavailable"
+    else:
+        log_leaf_exception(exc, index, plugin_name)
+        return
+    parent = ""
+    if not planned:
+        # Large records (e.g. stories with many comment IDs) can have a
+        # kilobyte-long repr.
+        text = repr(leaf.parent_record)
+        parent = f" parent={text if len(text) <= 120 else text[:117] + '...'}"
+    log.log(
+        level,
+        what + " — ref[%d]%s error=%s",
+        index,
+        parent,
+        exc,
+        extra={
+            "plugin": plugin_name,
+            "ref_index": index,
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+        },
+    )
+
+
+def log_branch_failure(
+    log: logging.Logger, plugin_name: str, ref: object, exc: Exception
+) -> None:
+    """Internal: log an expander branch that is skipped."""
+    log.warning(
+        "expander branch failed",
+        extra={
+            "plugin": plugin_name,
+            "ref": str(ref),
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+        },
+    )
+
+
+def log_root_end(
+    log: logging.Logger, what: str, plugin_name: str, root: RootState
+) -> None:
+    """Internal: log the end of a root that did not raise a fatal error."""
+    if root.not_ready is not None:
+        log.info(
+            "%s stopped, not ready — %s",
+            what,
+            root.not_ready,
+            extra={"plugin": plugin_name, "error": str(root.not_ready)},
+        )
+        return
+    counts = root.counts()
+    log.info(
+        f"{what} finished",
+        extra={
+            "plugin": plugin_name,
+            "leaves_consumed": counts.consumed,
+            "leaves_persisted": counts.committed,
+            "leaves_failed": counts.failed,
+        },
+    )
+
+
+def report_progress(
+    log: logging.Logger,
+    on_progress: Callable[[int, int], None] | None,
+    plugin_name: str,
+    index: int,
+    done: int,
+    total: int,
+) -> None:
+    """Internal: call ``on_progress``, logging an ``Exception`` it raises."""
+    if on_progress is None:
+        return
+    try:
+        on_progress(done, total)
+    except Exception as exc:
+        log.warning(
+            "on_progress callback raised — ref[%d]: %s",
+            index,
+            exc,
+            extra={"plugin": plugin_name, "ref_index": index},
+        )
 
 
 class _DeprecatedErrors:
@@ -150,6 +258,14 @@ class _DeprecatedErrors:
         instance.__dict__["errors"] = value
 
 
+def _warn_leaves_persisted() -> None:
+    warnings.warn(
+        "'leaves_persisted' is deprecated; read 'committed' instead",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+
+
 def read_errors(
     source: CrawlPlan[Any] | RunResult | PluginRunResult,
 ) -> tuple[str, ...]:
@@ -177,6 +293,10 @@ class CrawlPlan(Generic[LeafRefT]):
     ``context`` is set by planning with ``context=``. Such a plan executes
     under the identity it was planned with. It cannot be set by hand:
     execution rejects a plan whose ``context`` planning did not put there.
+
+    ``top_ref`` is the ref that was planned and ``expanded`` the number of
+    leaves found, which the filters do not change. Both go into the run
+    record. They are ``None`` in a plan made by hand that does not set them.
     """
 
     record: object
@@ -185,6 +305,8 @@ class CrawlPlan(Generic[LeafRefT]):
     # Keyword-only, so that subclasses can still add required fields.
     failures: tuple[CrawlFailure, ...] = field(default=(), kw_only=True)
     context: RunContext | None = field(default=None, kw_only=True)
+    top_ref: object | None = field(default=None, hash=False, kw_only=True)
+    expanded: int | None = field(default=None, kw_only=True)
     _bound_run: BoundRun | None = field(
         default=None, compare=False, repr=False, kw_only=True
     )
@@ -200,6 +322,8 @@ class CrawlPlan(Generic[LeafRefT]):
             errors=read_errors(self),
             failures=self.failures,
             context=self.context,
+            top_ref=self.top_ref,
+            expanded=self.expanded,
             _bound_run=self._bound_run,
         )
 
@@ -225,6 +349,8 @@ class CrawlPlan(Generic[LeafRefT]):
             errors=read_errors(self),
             failures=self.failures,
             context=self.context,
+            top_ref=self.top_ref,
+            expanded=self.expanded,
             _bound_run=self._bound_run,
         )
 
@@ -250,6 +376,11 @@ class CrawlPlan(Generic[LeafRefT]):
                 "omit it to execute under the plan's own"
             )
         return bound.identity
+
+    @property
+    def run_started_at(self) -> datetime | None:
+        """Internal: when planning started the run, if it did."""
+        return None if self._bound_run is None else self._bound_run.started_at
 
     def check_failures(self) -> None:
         """Internal: raise ``ValueError`` if ``failures`` are not all branches."""
@@ -323,23 +454,26 @@ class RunConfig:
 class RunResult:
     """Outcome of a crawl run — returned by run_crawl(), execute_plan_sync(), and execute_plan().
 
-    ``leaves_consumed`` counts leaves for which ``sink.consume()`` succeeded,
-    regardless of whether the applicable ``on_leaf`` or ``on_planned_leaf``
-    callback also succeeded.
+    ``record`` is the first expander's record.
 
-    ``leaves_persisted`` counts leaves for which the full pipeline succeeded:
-    ``sink.consume()`` completed *and* the applicable callback completed
-    without raising. When no callback is supplied, ``leaves_persisted`` equals
-    ``leaves_consumed`` (the pipeline trivially succeeds after consume).
+    ``leaves_consumed`` counts leaves for which ``sink.consume()`` returned,
+    regardless of whether the record was quarantined or the applicable
+    ``on_leaf`` or ``on_planned_leaf`` callback failed.
 
-    ``leaves_failed`` counts leaves for which ``sink.consume()`` raised a
-    non-fatal exception. Callback failures are NOT included here — derive them
-    from ``leaves_consumed - leaves_persisted``.
+    ``committed`` counts leaves for which the full pipeline succeeded:
+    ``sink.consume()`` returned a record *and* the applicable callback
+    completed without raising, or there is no callback.
 
-    The following invariant always holds::
+    ``leaves_failed`` counts leaves for which ``sink.consume()`` failed.
+    Callback failures and rejected leaves are not included.
 
-        leaves_consumed + leaves_failed == total leaves passed to Phase 3
-                                          (after leaf_limit is applied)
+    ``run_record`` is the :class:`~ladon.run.RunSnapshot` of the run, with the
+    status and every leaf outcome. In a plugin run all results share the
+    record of the whole run, so ``run_record.committed`` may be larger than
+    ``committed``, which covers one root. It is ignored by ``==`` and
+    ``hash()``.
+
+    ``leaves_persisted`` is the deprecated name of ``committed``.
 
     ``failures`` holds one :class:`~ladon.run.CrawlFailure` per skipped
     expander branch (Phase 1), then one per failed leaf consume or callback
@@ -355,44 +489,64 @@ class RunResult:
 
     record: object
     leaves_consumed: int
-    leaves_persisted: int
+    committed: int
     leaves_failed: int
     errors: tuple[str, ...]
     # Keyword-only, so that subclasses can still add required fields.
     failures: tuple[CrawlFailure, ...] = field(default=(), kw_only=True)
+    # Not compared: runs with the same outcome must compare equal.
+    run_record: RunSnapshot = field(compare=False, kw_only=True)
+
+    @property
+    def leaves_persisted(self) -> int:
+        """Deprecated: read ``committed`` instead."""
+        _warn_leaves_persisted()
+        return self.committed
 
 
 @dataclass(frozen=True)
 class PluginRunResult:
     """Aggregate outcome of running every top-level ref from a plugin Source.
 
-    ``top_refs`` and ``results`` have the same order and length: result ``i``
-    is the outcome for discovered ref ``i``. Failures are on each result, in
-    ``RunResult.failures``. ``errors`` flattens the per-root error strings with
-    their stable source-order index, or holds ``"discovery failed: ..."``.
-    Reading it is deprecated.
+    ``roots`` has one :class:`~ladon.run.RootOutcome` for every discovered
+    root, in source order. It is empty when discovery failed.
 
-    ``run_record`` says how the run ended. It is ignored by ``==`` and
-    ``hash()``.
+    ``top_refs`` and ``results`` have the same order and length: result ``i``
+    is the outcome for ``top_refs[i]``. A root stopped by
+    ``ExpansionNotReadyError`` is in neither, only in ``roots`` and
+    ``run_record``. Failures are on each result, in ``RunResult.failures``.
+    ``errors`` flattens the per-root error strings with their index in
+    ``roots``, or holds ``"discovery failed: ..."``. Reading it is deprecated.
+
+    ``leaves_consumed``, ``committed`` and ``leaves_failed`` are sums over
+    ``results``. ``run_record`` covers all roots and says how the run ended.
+    It is ignored by ``==`` and ``hash()``. ``leaves_persisted`` is the
+    deprecated name of ``committed``.
 
     ``RunConfig.leaf_limit`` applies independently to each top-level run,
     because :func:`run_plugin` processes each discovered ref as
-    :func:`run_crawl` would. An exception that is globally fatal for a root
-    propagates instead of returning a partial aggregate. A discovery failure
-    returns an aggregate without roots, described by ``run_record``. Earlier
-    roots may already have invoked ``on_leaf`` when a later root aborts, so
-    callbacks passed to :func:`run_plugin` must be idempotent if the caller
-    retries the plugin.
+    :func:`run_crawl` would. A fatal error for a root propagates instead of
+    returning a partial aggregate. A discovery failure returns an aggregate
+    without roots, described by ``run_record``. Earlier roots may already have
+    invoked ``on_leaf`` when a later root aborts, so callbacks passed to
+    :func:`run_plugin` must be idempotent if the caller retries the plugin.
     """
 
     top_refs: tuple[object, ...]
     results: tuple[RunResult, ...]
     leaves_consumed: int
-    leaves_persisted: int
+    committed: int
     leaves_failed: int
     errors: tuple[str, ...]
     # Not compared: runs with the same outcome must compare equal.
     run_record: RunSnapshot = field(compare=False, kw_only=True)
+    roots: tuple[RootOutcome, ...] = field(kw_only=True)
+
+    @property
+    def leaves_persisted(self) -> int:
+        """Deprecated: read ``committed`` instead."""
+        _warn_leaves_persisted()
+        return self.committed
 
     @classmethod
     def from_runs(
@@ -401,14 +555,22 @@ class PluginRunResult:
         results: tuple[RunResult, ...],
         *,
         run_record: RunSnapshot,
+        roots: tuple[RootOutcome, ...],
+        indices: Sequence[int] | None = None,
     ) -> PluginRunResult:
-        """Build a stable aggregate from source-order per-root outcomes."""
+        """Build a stable aggregate from source-order per-root outcomes.
+
+        ``indices`` gives the index in ``roots`` of each result. Leave it out
+        when every root has one.
+        """
+        if indices is None:
+            indices = range(len(results))
 
         return cls(
             top_refs=top_refs,
             results=results,
             leaves_consumed=sum(result.leaves_consumed for result in results),
-            leaves_persisted=sum(result.leaves_persisted for result in results),
+            committed=sum(result.committed for result in results),
             leaves_failed=sum(result.leaves_failed for result in results),
             errors=tuple(
                 f"discovery failed: {failure.message}"
@@ -417,10 +579,11 @@ class PluginRunResult:
             )
             + tuple(
                 f"top_ref[{index}]: {error}"
-                for index, result in enumerate(results)
+                for index, result in zip(indices, results, strict=True)
                 for error in read_errors(result)
             ),
             run_record=run_record,
+            roots=roots,
         )
 
 
@@ -439,121 +602,65 @@ def check_expanders(kind: str, name: str, expanders: Sequence[object]) -> None:
         raise ValueError(f"{kind} '{name}' has no expanders configured")
 
 
-def _run_status(results: Sequence[RunResult]) -> RunStatus:
-    """Status of a run whose roots all returned."""
-    attempted = sum(r.leaves_consumed + r.leaves_failed for r in results)
-    if attempted > 0 and not any(r.leaves_persisted for r in results):
-        return RunStatus.FAILED
-    if any(r.failures for r in results):
-        return RunStatus.PARTIAL
-    return RunStatus.DONE
+def discovery_raised(run: RunState, exc: Exception) -> None:
+    """Internal: note and log a failed discovery."""
+    run.discovery_raised(exc)
+    logger.error(
+        "discovery failed — error=%s",
+        exc,
+        extra={
+            "plugin": run.name,
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+        },
+    )
 
 
-class _Named(Protocol):
-    """What a sync and an async plugin share that ``PluginRun`` reads."""
+def log_empty_discovery(run: RunState) -> None:
+    """Internal: log an empty discovery, outside the caller's ``try``.
 
-    @property
-    def name(self) -> str: ...
-
-
-class PluginRun:
-    """Internal: what a plugin run knows from its start to its record."""
-
-    def __init__(self, plugin: _Named, identity: RunIdentity):
-        self.identity = identity
-        # First: a plugin's ``name`` and ``version`` may be slow properties.
-        self.started_at = datetime.now(UTC)
-        self.name = plugin.name
-        # Optional metadata: a version that cannot be read must not stop a run.
-        try:
-            version = getattr(plugin, "version", None)
-            self.version = None if version is None else str(version)
-        except Exception:
-            self.version = None
-        self.refs: list[object] = []
-        self.intentional_empty: EmptyDiscovery | None = None
-        self.unexplained_empty = False
-        self.failure: CrawlFailure | None = None
-
-    def read(self, found: Iterable[object] | EmptyDiscovery) -> None:
-        """Read what ``discover()`` returned, inside the caller's ``try``."""
-        if isinstance(found, EmptyDiscovery):
-            self.intentional_empty = found
-            return
-        # One by one, so that the refs read before an error are counted.
-        for ref in found:
-            self.refs.append(ref)
-
-    def log_empty(self) -> None:
-        """Log an empty discovery, outside the caller's ``try``.
-
-        An error from the application's logging setup is not a failed
-        discovery.
-        """
-        if self.intentional_empty is not None:
-            reason = self.intentional_empty.reason
-            logger.info(
-                "discovery is intentionally empty — %s",
-                reason,
-                extra={"plugin": self.name, "reason": reason},
-            )
-        elif not self.refs:
-            self.unexplained_empty = True
-            logger.warning(
-                "discovery returned no refs and no EmptyDiscovery",
-                extra={"plugin": self.name},
-            )
-
-    def discovery_raised(self, exc: Exception) -> None:
-        self.failure = make_failure("discover", exc, ref=None, parent_ref=None)
-        logger.error(
-            "discovery failed — error=%s",
-            exc,
-            extra={
-                "plugin": self.name,
-                "error": str(exc),
-                "error_type": type(exc).__name__,
-            },
+    An error from the application's logging setup is not a failed discovery.
+    """
+    if run.intentional_empty is not None:
+        reason = run.intentional_empty.reason
+        logger.info(
+            "discovery is intentionally empty — %s",
+            reason,
+            extra={"plugin": run.name, "reason": reason},
+        )
+    elif run.unexplained_empty:
+        logger.warning(
+            "discovery returned no refs and no EmptyDiscovery",
+            extra={"plugin": run.name},
         )
 
-    @property
-    def top_refs(self) -> tuple[object, ...]:
-        return () if self.failure else tuple(self.refs)
 
-    def finish(self, results: tuple[RunResult, ...]) -> PluginRunResult:
-        # Here because of the import cycle.
-        from ladon import __version__
+def build_plan(root: RootState, leaves: list[Leaf]) -> Any:
+    """Internal: return the ``CrawlPlan`` of a finished expansion.
 
-        if self.failure is not None:
-            status = RunStatus.DISCOVERY_FAILED
-            failures: tuple[CrawlFailure, ...] = (self.failure,)
-        else:
-            status = (
-                RunStatus.DISCOVERY_EMPTY
-                if self.unexplained_empty
-                else _run_status(results)
-            )
-            failures = tuple(f for r in results for f in r.failures)
-        record = RunSnapshot(
-            run_id=self.identity.run_id,
-            run_id_generated=self.identity.run_id_generated,
-            parent_run_id=self.identity.parent_run_id,
-            attempt=self.identity.attempt,
-            labels=self.identity.labels,
-            plugin_name=self.name,
-            adapter_version=self.version,
-            ladon_version=__version__,
-            top_ref=None,
-            started_at=self.started_at,
-            discovered=len(self.refs),
-            roots_started=len(results),
-            failures=failures,
-            status=status,
-            finished_at=datetime.now(UTC),
-        )
-        return PluginRunResult.from_runs(
-            self.top_refs, results, run_record=record
-        )
+    ``Any``, because this is where the deliberately erased chain interior
+    meets the sink's leaf type.
+    """
+    return CrawlPlan(
+        record=root.record,
+        leaves=tuple(leaf.ref for leaf in leaves),
+        errors=tuple(root.branch_errors),
+        failures=tuple(root.failures),
+        top_ref=root.ref,
+        expanded=root.expanded,
+    )
+
+
+def start_planned_root(run: RunState, plan: CrawlPlan[Any]) -> RootState:
+    """Internal: start the root of a run that executes ``plan``."""
+    root = run.start_root(plan.top_ref)
+    root.record = plan.record
+    # A plan changed by hand may hold more leaves than were found; then the
+    # number found is unknown.
+    if plan.expanded is None or len(plan.leaves) <= plan.expanded:
+        root.expanded = plan.expanded
+    root.carry_forward(*plan.carried_forward(run.started_at))
+    return root
 
 
 def run_crawl(
@@ -582,9 +689,14 @@ def run_crawl(
     Returns:
         RunResult with counts and any branch or leaf failures.
 
+    Every exception below except ``ValueError`` carries the run's
+    :class:`~ladon.run.RunSnapshot` in its ``run_record`` attribute, unless
+    the exception does not allow new attributes.
+
     Raises:
         ExpansionNotReadyError:     Raised from any expander or the Sink. The
-                                    ref (or an intermediate ref) is not ready.
+                                    ref (or an intermediate ref) is not ready;
+                                    leaves that were not started are skipped.
                                     Caller should record the event and
                                     move on; retry on the next scheduled run.
         PartialExpansionError:      Raised from the first expander or Sink.
@@ -600,184 +712,162 @@ def run_crawl(
                                     propagate unchanged.
         ValueError:                 Plugin has no expanders configured.
     """
-    with bind_run(make_identity(context)):
-        return _run_crawl(top_ref, plugin, client, config, on_leaf)
+    check_expanders("CrawlPlugin", plugin.name, plugin.expanders)
+    identity = make_identity(context)
+    with (
+        bind_run(identity),
+        RunState(plugin, identity, top_ref=top_ref) as run,
+    ):
+        root = run.start_root(top_ref)
+        _run_root(root, plugin, client, config, on_leaf)
+        if root.not_ready is not None:
+            raise root.not_ready
+        return run.result()
 
 
-def _run_crawl(
-    top_ref: object,
+def _run_root(
+    root: RootState,
     plugin: CrawlPlugin[Any, Any, LeafRecordT],
     client: SyncHttpClientProtocol,
     config: RunConfig,
     on_leaf: OnLeafCallback[LeafRecordT, object] | None,
-) -> RunResult:
-    """Body of ``run_crawl``, run under the caller's binding."""
-    check_expanders("CrawlPlugin", plugin.name, plugin.expanders)
+) -> None:
+    """Expand one root and process its leaves.
 
+    Raises what stops the run. Not-ready is only noted in ``root``.
+    """
     logger.info(
         "run_crawl started",
-        extra={"plugin": plugin.name, "ref": str(top_ref)},
+        extra={"plugin": plugin.name, "ref": str(root.ref)},
     )
+    leaves = _expand(root, plugin, client)
+    if root.not_ready is None:
+        _run_leaves(
+            root,
+            root.select(leaves, config.leaf_limit),
+            plugin,
+            client,
+            on_leaf,
+            planned=False,
+        )
+    log_root_end(logger, "run_crawl", plugin.name, root)
 
-    errors: list[str] = []
-    failures: list[CrawlFailure] = []
 
-    # Phase 1 — traverse all expanders in order.
-    #
-    # The first expander handles top_ref and yields the top-level record
-    # (e.g. AuctionRecord) stored in RunResult.record. Remaining expanders
-    # chain through the refs produced by the previous level, carrying
-    # (child_ref, parent_record, parent_ref) so each leaf knows its direct
-    # parent.
-    #
-    # Single-expander behaviour is identical to the previous implementation.
-    #
-    # For non-first expanders, exceptions are isolated per branch:
-    #   - ExpansionNotReadyError  → re-raised (run is globally premature)
-    #   - PartialExpansionError   → branch skipped, error accumulated
-    #   - ChildListUnavailableError → branch skipped, error accumulated
-    first_expansion = plugin.expanders[0].expand(top_ref, client)
-    top_record: object = first_expansion.record
-    nodes: list[tuple[object, object, object]] = [
-        (child_ref, first_expansion.record, top_ref)
-        for child_ref in first_expansion.child_refs
-    ]
+def _expand(
+    root: RootState,
+    plugin: CrawlPlugin[Any, Any, Any],
+    client: SyncHttpClientProtocol,
+) -> list[Leaf]:
+    """Phase 1: traverse all expanders in order and return the leaves.
 
-    for expander in plugin.expanders[1:]:
-        next_nodes: list[tuple[object, object, object]] = []
-        for ref, _, parent_ref in nodes:
-            try:
-                expansion = expander.expand(ref, client)
-            except ExpansionNotReadyError:
-                raise  # run is globally premature — abort
-            except (PartialExpansionError, ChildListUnavailableError) as exc:
-                errors.append(f"expander branch '{ref}': {exc}")
-                failures.append(
-                    make_failure(
-                        "expand",
-                        exc,
-                        ref=ref,
-                        parent_ref=parent_ref,
-                        branch_isolated=True,
-                    )
+    The first expander handles the root's ref and yields the top-level record.
+    Each other expander gets the refs produced by the previous one. There,
+    ``PartialExpansionError`` and ``ChildListUnavailableError`` only skip a
+    branch. Not-ready is noted in ``root`` and gives no leaves.
+    """
+    ref, parent_ref = root.ref, None
+    try:
+        expansion = plugin.expanders[0].expand(ref, client)
+        root.record = expansion.record
+        nodes = [
+            Leaf(child, ref, expansion.record) for child in expansion.child_refs
+        ]
+        for expander in plugin.expanders[1:]:
+            next_nodes: list[Leaf] = []
+            for node in nodes:
+                ref, parent_ref = node.ref, node.parent_ref
+                try:
+                    expansion = expander.expand(ref, client)
+                except ExpansionNotReadyError:
+                    raise
+                except (
+                    PartialExpansionError,
+                    ChildListUnavailableError,
+                ) as exc:
+                    root.branch_failed(node, exc)
+                    log_branch_failure(logger, plugin.name, ref, exc)
+                    continue
+                next_nodes.extend(
+                    Leaf(child, ref, expansion.record)
+                    for child in expansion.child_refs
                 )
-                logger.warning(
-                    "expander branch failed",
-                    extra={
-                        "plugin": plugin.name,
-                        "ref": str(ref),
-                        "error": str(exc),
-                        "error_type": type(exc).__name__,
-                    },
-                )
-                continue
-            for child_ref in expansion.child_refs:
-                next_nodes.append((child_ref, expansion.record, ref))
-        nodes = next_nodes
+            nodes = next_nodes
+    except Exception as exc:
+        root.expansion_raised(ref, parent_ref, exc)
+        if root.not_ready is None:
+            raise
+        return []
+    root.expanded = len(nodes)
+    return nodes
 
-    # Phase 2 — apply leaf limit at the leaf level.
-    if config.leaf_limit > 0:
-        nodes = nodes[: config.leaf_limit]
 
-    # Phase 3 — sink consumes each leaf ref.
-    leaves_consumed = 0
-    leaves_persisted = 0
-    leaves_failed = 0
+def _run_leaves(
+    root: RootState,
+    leaves: list[Leaf],
+    plugin: CrawlPlugin[Any, Any, Any],
+    client: SyncHttpClientProtocol,
+    callback: Callable[[Any, Any], None] | None,
+    *,
+    planned: bool,
+    on_progress: Callable[[int, int], None] | None = None,
+) -> None:
+    """Phase 3: pass each leaf to the sink and its record to the callback."""
 
-    for i, (leaf_ref, parent_record, parent_ref) in enumerate(nodes):
-        # Bounded repr: large records (e.g. stories with many comment IDs)
-        # can produce kilobyte-long repr strings; truncate for log readability.
-        _parent_repr = repr(parent_record)
-        if len(_parent_repr) > 120:
-            _parent_repr = _parent_repr[:117] + "..."
-
+    def process(index: int, leaf: Leaf) -> None:
         try:
-            leaf_record = plugin.sink.consume(leaf_ref, client)
-        except LeafUnavailableError as exc:
-            leaves_failed += 1
-            errors.append(f"ref[{i}] consume failed: {exc}")
-            failures.append(
-                make_failure(
-                    "consume", exc, ref=leaf_ref, parent_ref=parent_ref
-                )
-            )
-            logger.warning(
-                "leaf unavailable — ref[%d] parent=%s error=%s",
-                i,
-                _parent_repr,
-                exc,
-                extra={
-                    "plugin": plugin.name,
-                    "ref_index": i,
-                    "error": str(exc),
-                },
-            )
-            continue
-        except FATAL_PLUGIN_ERRORS as exc:
-            log_leaf_exception(exc, i, plugin.name)
-            raise
+            record = plugin.sink.consume(leaf.ref, client)
+            if isinstance(record, Quarantined):
+                root.outcomes["quarantined"] += 1
+                return
         except Exception as exc:
-            leaves_failed += 1
-            errors.append(f"ref[{i}] consume failed: {exc}")
-            failures.append(
-                make_failure(
-                    "consume", exc, ref=leaf_ref, parent_ref=parent_ref
-                )
+            outcome = root.consume_raised(index, leaf, exc)
+            log_leaf_problem(
+                logger, plugin.name, index, leaf, outcome, exc, planned=planned
             )
-            log_leaf_exception(exc, i, plugin.name)
-            continue
-        except BaseException as exc:
-            log_leaf_exception(exc, i, plugin.name)
-            raise
-
-        leaves_consumed += 1
-
-        if on_leaf is not None:
-            try:
-                on_leaf(leaf_record, parent_record)
-                leaves_persisted += 1
-            except Exception as exc:
-                errors.append(f"ref[{i}] callback failed: {exc}")
-                failures.append(
-                    make_failure(
-                        "callback", exc, ref=leaf_ref, parent_ref=parent_ref
-                    )
-                )
-                logger.warning(
-                    "on_leaf callback failed — ref[%d] parent=%s error=%s",
-                    i,
-                    _parent_repr,
-                    exc,
-                    extra={
-                        "plugin": plugin.name,
-                        "ref_index": i,
-                        "error": str(exc),
-                    },
-                )
-            except BaseException as exc:
-                log_leaf_exception(exc, i, plugin.name)
+            if isinstance(exc, FATAL_PLUGIN_ERRORS):
                 raise
-        else:
-            leaves_persisted += 1
+            return
+        if callback is not None:
+            try:
+                callback(record, leaf.ref if planned else leaf.parent_record)
+            except Exception as exc:
+                outcome = root.callback_raised(index, leaf, exc)
+                log_leaf_problem(
+                    logger,
+                    plugin.name,
+                    index,
+                    leaf,
+                    outcome,
+                    exc,
+                    planned=planned,
+                )
+                return
+        root.outcomes["committed"] += 1
 
-    logger.info(
-        "run_crawl finished",
-        extra={
-            "plugin": plugin.name,
-            "leaves_consumed": leaves_consumed,
-            "leaves_persisted": leaves_persisted,
-            "leaves_failed": leaves_failed,
-        },
-    )
-
-    return RunResult(
-        record=top_record,
-        leaves_consumed=leaves_consumed,
-        leaves_persisted=leaves_persisted,
-        leaves_failed=leaves_failed,
-        errors=tuple(errors),
-        failures=tuple(failures),
-    )
+    for index, leaf in enumerate(leaves):
+        root.admitted += 1
+        try:
+            try:
+                process(index, leaf)
+            except BaseException as exc:
+                root.leaf_escaped(exc)
+                if not isinstance(exc, Exception):
+                    log_leaf_exception(exc, index, plugin.name)
+                raise
+            finally:
+                report_progress(
+                    logger,
+                    on_progress,
+                    plugin.name,
+                    index,
+                    index + 1,
+                    len(leaves),
+                )
+        except BaseException as exc:
+            root.leaf_escaped(exc)
+        if root.closed:
+            break
+    root.raise_stop()
 
 
 def run_plugin(
@@ -801,6 +891,9 @@ def run_plugin(
     failure with ``stage="discover"``. Zero refs give ``discovery_empty``,
     unless ``discover()`` returned :class:`~ladon.run.EmptyDiscovery`.
 
+    ``ExpansionNotReadyError`` stops only the root that raised it. That root
+    is in the result's ``roots`` but not in ``results``.
+
     Processing roots sequentially deliberately avoids introducing a second,
     undocumented concurrency layer. Use :func:`async_run_plugin` for async
     adapters; it preserves this root ordering while each root's leaves retain
@@ -821,39 +914,38 @@ def run_plugin(
         the ``run_record``.
 
     Raises:
-        ExpansionNotReadyError: Propagates unchanged from a per-root
-            :func:`run_crawl` invocation.
-        PartialExpansionError: Propagates unchanged from a per-root
-            :func:`run_crawl` invocation.
-        ChildListUnavailableError: Propagates unchanged from a per-root
-            :func:`run_crawl` invocation. Per that function's own ``Raises:``
-            contract, globally fatal expansion errors are never converted into
-            a partial aggregate. Roots completed before a later fatal error may
-            already have invoked ``on_leaf``; callbacks must therefore be
-            idempotent when the caller retries the whole plugin.
+        PartialExpansionError: Raised from the first expander or the Sink
+            for any root. Fatal errors are never converted into a partial
+            aggregate: later roots are not run, and the exception carries the
+            run record in its ``run_record`` attribute. Roots completed
+            before may already have invoked ``on_leaf``; callbacks must
+            therefore be idempotent when the caller retries the whole plugin.
+        ChildListUnavailableError: As for ``PartialExpansionError``.
         AssetDownloadError: A Sink or Expander raised this explicitly fatal
             plugin error while processing a discovered root.
-        Exception: Propagates ordinary exceptions from :func:`run_crawl`.
+        Exception: Any other exception from an expander propagates too.
         BaseException: KeyboardInterrupt and other fatal errors from discovery
-            or a per-root :func:`run_crawl` invocation propagate unchanged.
+            or a root propagate unchanged, with the run record.
         ValueError: Plugin has no expanders configured; discovery is not run.
     """
 
     check_expanders("CrawlPlugin", plugin.name, plugin.expanders)
     identity = make_identity(context)
-    with bind_run(identity):
-        run = PluginRun(plugin, identity)
+    with (
+        bind_run(identity),
+        RunState(plugin, identity) as run,
+    ):
         try:
             run.read(plugin.source.discover(client))
         except Exception as exc:
-            run.discovery_raised(exc)
+            discovery_raised(run, exc)
         else:
-            run.log_empty()
-        results = tuple(
-            _run_crawl(top_ref, plugin, client, config, on_leaf)
-            for top_ref in run.top_refs
-        )
-        return run.finish(results)
+            log_empty_discovery(run)
+        for top_ref in run.known_roots:
+            root = run.start_root(top_ref)
+            _run_root(root, plugin, client, config, on_leaf)
+            root.release_not_ready()
+        return run.plugin_result()
 
 
 def plan_crawl_sync(
@@ -876,96 +968,48 @@ def plan_crawl_sync(
     execution reuses it, a generated ID included. Without ``context`` the
     plan has no identity and :func:`~ladon.run.current_run` is left alone.
 
+    If planning with a ``context`` raises, the run ends there and the exception
+    carries its record in ``run_record``. Without one, the exception carries no
+    record.
+
     Raises:
-        ExpansionNotReadyError:     Any expander raised this — run is globally
-                                    premature; caller should retry later.
+        ExpansionNotReadyError:     Any expander raised this; caller should
+                                    retry later.
         PartialExpansionError:      Raised only from the first expander.
         ChildListUnavailableError:  Raised only from the first expander.
         ValueError:                 Plugin has no expanders configured.
     """
+    check_expanders("CrawlPlugin", plugin.name, plugin.expanders)
     if context is None:
-        return _plan_crawl_sync(top_ref, plugin, client)
+        return _plan(RootState(top_ref), plugin, client)
     identity = make_identity(context)
-    with bind_run(identity):
-        plan = _plan_crawl_sync(top_ref, plugin, client)
-    return replace(
-        plan, context=context, _bound_run=BoundRun(context, identity)
-    )
+    with (
+        bind_run(identity),
+        RunState(plugin, identity, top_ref=top_ref) as run,
+    ):
+        plan = _plan(run.start_root(top_ref), plugin, client)
+        bound = BoundRun(context, identity, run.started_at)
+        return replace(plan, context=context, _bound_run=bound)
 
 
-def _plan_crawl_sync(
-    top_ref: object,
+def _plan(
+    root: RootState,
     plugin: CrawlPlugin[Any, LeafRefT, Any],
     client: SyncHttpClientProtocol,
 ) -> CrawlPlan[LeafRefT]:
     """Body of ``plan_crawl_sync``, run under the caller's binding."""
-    if not plugin.expanders:
-        raise ValueError(
-            f"CrawlPlugin '{plugin.name}' has no expanders configured"
-        )
-
     logger.info(
         "plan_crawl_sync started",
-        extra={"plugin": plugin.name, "ref": str(top_ref)},
+        extra={"plugin": plugin.name, "ref": str(root.ref)},
     )
-
-    errors: list[str] = []
-    failures: list[CrawlFailure] = []
-
-    first_expansion = plugin.expanders[0].expand(top_ref, client)
-    top_record: object = first_expansion.record
-    # (ref, parent_ref)
-    nodes: list[tuple[object, object]] = [
-        (child_ref, top_ref) for child_ref in first_expansion.child_refs
-    ]
-
-    for expander in plugin.expanders[1:]:
-        next_nodes: list[tuple[object, object]] = []
-        for ref, parent_ref in nodes:
-            try:
-                expansion = expander.expand(ref, client)
-            except ExpansionNotReadyError:
-                raise
-            except (PartialExpansionError, ChildListUnavailableError) as exc:
-                errors.append(f"expander branch '{ref}': {exc}")
-                failures.append(
-                    make_failure(
-                        "expand",
-                        exc,
-                        ref=ref,
-                        parent_ref=parent_ref,
-                        branch_isolated=True,
-                    )
-                )
-                logger.warning(
-                    "expander branch failed",
-                    extra={
-                        "plugin": plugin.name,
-                        "ref": str(ref),
-                        "error": str(exc),
-                        "error_type": type(exc).__name__,
-                    },
-                )
-                continue
-            next_nodes.extend(
-                (child_ref, ref) for child_ref in expansion.child_refs
-            )
-        nodes = next_nodes
-
+    leaves = _expand(root, plugin, client)
+    if root.not_ready is not None:
+        raise root.not_ready
     logger.info(
         "plan_crawl_sync finished",
-        extra={"plugin": plugin.name, "leaf_count": len(nodes)},
+        extra={"plugin": plugin.name, "leaf_count": len(leaves)},
     )
-    # This cast is where the deliberately erased chain interior meets the sink.
-    return cast(
-        "CrawlPlan[LeafRefT]",
-        CrawlPlan(
-            record=top_record,
-            leaves=tuple(ref for ref, _ in nodes),
-            errors=tuple(errors),
-            failures=tuple(failures),
-        ),
-    )
+    return build_plan(root, leaves)
 
 
 def execute_plan_sync(
@@ -996,7 +1040,8 @@ def execute_plan_sync(
                      ``on_planned_leaf``-shaped callback used as ``on_leaf`` is a Pyright
                      error, the reverse is not.
         on_progress: Optional callback receiving ``(leaves_done, total_leaves)``
-                     after each leaf attempt (success or failure).  Ordinary
+                     after each leaf attempt, whatever its outcome; skipped
+                     leaves are not attempted.  Ordinary
                      ``Exception`` subclasses raised by this callback are logged
                      and swallowed.  A ``BaseException`` propagates instead,
                      pre-empting a pending fatal plugin exception under the
@@ -1013,7 +1058,10 @@ def execute_plan_sync(
         ``RunResult.failures``.
 
     Raises:
-        ExpansionNotReadyError: Raised from the Sink and propagates.
+        ExpansionNotReadyError: Raised from the Sink. The remaining leaves
+                            are skipped. This and the exceptions below, except
+                            ``ValueError``, carry the run record in
+                            ``run_record``.
         PartialExpansionError: Raised from the Sink and propagates.
         ChildListUnavailableError: Raised from the Sink and propagates.
         AssetDownloadError: Raised from the Sink. This explicitly fatal
@@ -1028,139 +1076,31 @@ def execute_plan_sync(
     """
     identity = plan.identity_for(context)
     plan.check_failures()
-    with bind_run(identity):
-        return _execute_plan_sync(
-            plan, plugin, client, config, on_planned_leaf, on_progress
+    with (
+        bind_run(identity),
+        RunState(
+            plugin,
+            identity,
+            top_ref=plan.top_ref,
+            started_at=plan.run_started_at,
+        ) as run,
+    ):
+        root = start_planned_root(run, plan)
+        leaves = root.select(map(Leaf, plan.leaves), config.leaf_limit)
+        logger.info(
+            "execute_plan_sync started",
+            extra={"plugin": plugin.name, "leaf_count": len(leaves)},
         )
-
-
-def _execute_plan_sync(
-    plan: CrawlPlan[PlannedLeafRefT],
-    plugin: CrawlPlugin[Any, PlannedLeafRefT, LeafRecordT],
-    client: SyncHttpClientProtocol,
-    config: RunConfig,
-    on_planned_leaf: OnPlannedLeafCallback[LeafRecordT, PlannedLeafRefT] | None,
-    on_progress: Callable[[int, int], None] | None,
-) -> RunResult:
-    """Body of ``execute_plan_sync``, run under the caller's binding."""
-    errors, failures = plan.carried_forward(datetime.now(UTC))
-    leaves = plan.leaves
-    if config.leaf_limit > 0:
-        leaves = leaves[: config.leaf_limit]
-
-    total = len(leaves)
-
-    logger.info(
-        "execute_plan_sync started",
-        extra={"plugin": plugin.name, "leaf_count": total},
-    )
-
-    leaves_consumed = 0
-    leaves_persisted = 0
-    leaves_failed = 0
-
-    def _fire_progress(done: int, ref_index: int) -> None:
-        if on_progress is not None:
-            try:
-                on_progress(done, total)
-            except Exception as _exc:
-                logger.warning(
-                    "on_progress callback raised — ref[%d]: %s",
-                    ref_index,
-                    _exc,
-                    extra={
-                        "plugin": plugin.name,
-                        "ref_index": ref_index,
-                    },
-                )
-
-    for i, leaf_ref in enumerate(leaves):
-        try:
-            leaf_record = plugin.sink.consume(leaf_ref, client)
-        except LeafUnavailableError as exc:
-            leaves_failed += 1
-            errors.append(f"ref[{i}] consume failed: {exc}")
-            failures.append(
-                make_failure("consume", exc, ref=leaf_ref, parent_ref=None)
-            )
-            logger.warning(
-                "leaf unavailable — ref[%d] error=%s",
-                i,
-                exc,
-                extra={
-                    "plugin": plugin.name,
-                    "ref_index": i,
-                    "error": str(exc),
-                },
-            )
-            _fire_progress(leaves_consumed + leaves_failed, i)
-            continue
-        except FATAL_PLUGIN_ERRORS as exc:
-            log_leaf_exception(exc, i, plugin.name)
-            # Progress includes the current attempt even though it aborts the run.
-            _fire_progress(leaves_consumed + leaves_failed + 1, i)
-            raise
-        except Exception as exc:
-            leaves_failed += 1
-            errors.append(f"ref[{i}] consume failed: {exc}")
-            failures.append(
-                make_failure("consume", exc, ref=leaf_ref, parent_ref=None)
-            )
-            log_leaf_exception(exc, i, plugin.name)
-            _fire_progress(leaves_consumed + leaves_failed, i)
-            continue
-        except BaseException as exc:
-            log_leaf_exception(exc, i, plugin.name)
-            # Progress includes the current attempt even though it aborts the run.
-            _fire_progress(leaves_consumed + leaves_failed + 1, i)
-            raise
-
-        leaves_consumed += 1
-
-        if on_planned_leaf is not None:
-            try:
-                on_planned_leaf(leaf_record, leaf_ref)
-                leaves_persisted += 1
-            except Exception as exc:
-                errors.append(f"ref[{i}] callback failed: {exc}")
-                failures.append(
-                    make_failure("callback", exc, ref=leaf_ref, parent_ref=None)
-                )
-                logger.warning(
-                    "on_planned_leaf callback failed — ref[%d] error=%s",
-                    i,
-                    exc,
-                    extra={
-                        "plugin": plugin.name,
-                        "ref_index": i,
-                        "error": str(exc),
-                    },
-                )
-            except BaseException as exc:
-                # The consume completed, but this leaf's callback attempt is
-                # still complete for progress purposes before propagation.
-                log_leaf_exception(exc, i, plugin.name)
-                _fire_progress(leaves_consumed + leaves_failed, i)
-                raise
-        else:
-            leaves_persisted += 1
-
-        _fire_progress(leaves_consumed + leaves_failed, i)
-
-    logger.info(
-        "execute_plan_sync finished",
-        extra={
-            "plugin": plugin.name,
-            "leaves_consumed": leaves_consumed,
-            "leaves_persisted": leaves_persisted,
-            "leaves_failed": leaves_failed,
-        },
-    )
-    return RunResult(
-        record=plan.record,
-        leaves_consumed=leaves_consumed,
-        leaves_persisted=leaves_persisted,
-        leaves_failed=leaves_failed,
-        errors=tuple(errors),
-        failures=tuple(failures),
-    )
+        _run_leaves(
+            root,
+            leaves,
+            plugin,
+            client,
+            on_planned_leaf,
+            planned=True,
+            on_progress=on_progress,
+        )
+        log_root_end(logger, "execute_plan_sync", plugin.name, root)
+        if root.not_ready is not None:
+            raise root.not_ready
+        return run.result()

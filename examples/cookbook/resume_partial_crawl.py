@@ -134,7 +134,7 @@ def crawl_one(
         print(f"retry after the listing is complete: {exc}")
         return None
 
-    print(f"persisted {result.leaves_persisted} item(s)")
+    print(f"persisted {result.committed} item(s)")
     for failure in result.failures:
         if failure.branch_isolated:
             print(f"partial branch {failure.ref}: {failure.message}")

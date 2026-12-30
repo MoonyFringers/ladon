@@ -55,10 +55,10 @@ to carry `story_id` from `HNExpander` to `HNSink`.
 
 ## Resume a not-ready or partial crawl
 
-Catch runner-level expansion errors at the scheduling boundary. An
-`ExpansionNotReadyError` from an expander or the sink propagates: do not retry
-it in the same run. Raised by an `on_leaf` callback, it is an ordinary callback
-failure; raised by `discover()`, it is a discovery failure.
+Catch runner-level expansion errors at the scheduling boundary. `run_crawl()`
+raises `ExpansionNotReadyError` when its root is not ready: do not retry it in
+the same run. `run_plugin()` does not raise it. It continues with the next root
+and reports the one that stopped in `PluginRunResult.roots`.
 A `PartialExpansionError` also propagates when the *first* expander raises it;
 at later levels the runner skips only that branch and adds a failure with
 `branch_isolated=True` to `RunResult.failures`.
@@ -72,7 +72,8 @@ other non-fatal exceptions from `Sink.consume()` in `result.failures`, increment
 `leaves_failed`, and continues with other leaves. A failure with
 `retryable=True` may succeed in a later run. Make persistence idempotent
 so a scheduled retry can safely revisit successful leaves too. Cancellation
-and explicitly fatal `AssetDownloadError` still propagate.
+and explicitly fatal `AssetDownloadError` still propagate, with the run's
+record in their `run_record` attribute.
 
 ## Async leaf processing for high throughput
 

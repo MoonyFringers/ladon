@@ -100,7 +100,7 @@ Expansion exception handling depends on where the failure occurs:
 
 | Exception | Meaning |
 |---|---|
-| `ExpansionNotReadyError` | Data not ready; abort the entire run — caller retries later |
+| `ExpansionNotReadyError` | Data not ready; stop this root — a plugin run continues with the next one, caller retries later |
 | `PartialExpansionError` | Some children unavailable; abort from the first Expander, otherwise record and skip only the failing branch |
 | `ChildListUnavailableError` | Child list fetch failed; abort from the first Expander, otherwise record and skip only the failing branch |
 
@@ -122,11 +122,13 @@ class MySink:
 `LeafUnavailableError` signals that the leaf is temporarily unavailable;
 the runner records the failure and moves on. Unexpected exceptions from a
 Sink are recorded the same way so other independent leaves still run; their
-text remains visible in `RunResult.failures`. Cancellation and explicitly fatal
-`AssetDownloadError` propagate instead of being counted as leaf failures.
+text remains visible in `RunResult.failures`. Cancellation propagates. An
+explicitly fatal `AssetDownloadError` also propagates; when raised by a Sink, it
+is counted in `run_record.failed` and recorded in `run_record.failures` on the
+exception.
 Expansion exceptions also retain their typed contract when raised by a Sink:
-`ExpansionNotReadyError`, `PartialExpansionError`, and
-`ChildListUnavailableError` propagate unchanged.
+`PartialExpansionError` and `ChildListUnavailableError` stop the run and
+propagate, and `ExpansionNotReadyError` stops the current root.
 
 Raise `InputDataError` when the fetch worked but the source's data cannot
 become a record, such as a withdrawn page or a missing mandatory field. Its
@@ -150,6 +152,42 @@ if product.withdrawn:
 Pass `retryable=True` or `retryable=False` to `InputDataError` to decide it
 yourself. In an Expander `InputDataError` is fatal: to skip only one branch,
 raise `PartialExpansionError` or `ChildListUnavailableError`.
+
+#### Reject or quarantine a leaf
+
+Two outcomes are neither a stored record nor a failure:
+
+- **Reject** a leaf you do not want: a duplicate, an item out of scope, a
+  listing that is too old. Raise `LeafRejected(reason)`. The run stays `done`
+  even if every leaf is rejected.
+- **Quarantine** a record you did get but do not trust, such as a price that
+  fails a plausibility check. Return `Quarantined(record, reason)` instead of the
+  record. It counts as a successful consume, but the callback does not run, so
+  the record does not reach your main store.
+
+```python
+from ladon import LeafRejected, Quarantined
+
+class CheckedSink:
+    def consume(
+        self, ref: Ref, client: SyncHttpClientProtocol
+    ) -> Product | Quarantined[Product]:
+        product = fetch_product(ref, client)
+        if product.category not in WANTED:
+            raise LeafRejected(f"category {product.category}")
+        if product.price <= 0:
+            review_queue.add(product)
+            return Quarantined(product, "implausible price")
+        return product
+```
+
+Ladon counts quarantined leaves but does not keep their records: store one
+before returning it if somebody has to look at it. When the data cannot become
+a record at all, raise `InputDataError`, which is a failure.
+
+A sink that uses neither can keep its plain record type as return type. Code
+that calls `consume()` through the `Sink` protocol must check for `Quarantined`
+before using the result.
 
 ### CrawlPlugin
 
@@ -192,8 +230,9 @@ returned root in source order. Its `PluginRunResult.results` preserves each
 root's `RunResult`; `leaf_limit` applies per root. Use `run_crawl(top_ref, ...)`
 when your application deliberately owns discovery or has one known root.
 Check `result.run_record.status` to see how the run ended: a discovery error is
-returned, not raised.
-If a later root raises a globally fatal error, earlier roots may already have
+returned, not raised, and so is a root that is not ready. A fatal error is
+raised, with the same record in its `run_record` attribute.
+If a later root raises a fatal error, earlier roots may already have
 called `on_leaf`; make persistence callbacks idempotent before retrying a
 whole-plugin run.
 
@@ -268,15 +307,16 @@ asyncio.run(main())
 ## Error taxonomy
 
 Errors are in `ladon.plugins.errors` and `ladon.networking.errors`, except
-`InputDataError`, which is in `ladon.run`. All can be imported from `ladon`.
+`InputDataError` and `LeafRejected`, which are in `ladon.run`. All can be imported from `ladon`.
 
 | Error | Layer | Meaning |
 |---|---|---|
-| `ExpansionNotReadyError` | Plugin | Run not yet possible; abort and retry later |
+| `ExpansionNotReadyError` | Plugin | Root not ready yet; stop it and retry later |
 | `PartialExpansionError` | Plugin | Some branches unavailable; log and continue |
 | `ChildListUnavailableError` | Plugin | Child list fetch failed |
 | `LeafUnavailableError` | Plugin | Individual leaf unavailable |
 | `InputDataError` | Plugin | The source's data cannot become a record |
+| `LeafRejected` | Plugin | The leaf is not wanted; not a failure |
 | `CircuitOpenError` | Networking | Host circuit breaker is open |
 | `RobotsBlockedError` | Networking | robots.txt disallows the URL |
 | `RequestTimeoutError` | Networking | Request exceeded timeout |

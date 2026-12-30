@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
+from ..run import RunStatus
+
 
 @dataclass
 class RunRecord:
@@ -28,13 +30,29 @@ class RunRecord:
     ``errors`` holds one text per failure, in whatever format the
     orchestration layer chooses. It is not deprecated, unlike
     ``RunResult.errors``.
+
+    ``status`` is ``"running"`` or a :class:`~ladon.run.RunStatus` value, so
+    ``RunResult.run_record.status`` can be stored as it is.
+    ``leaves_persisted`` corresponds to ``RunResult.committed``.
     """
 
     run_id: str
     plugin_name: str
     top_ref: str
     started_at: datetime
-    status: Literal["running", "done", "failed", "not_ready", "partial"]
+    status: (
+        RunStatus
+        | Literal[
+            "running",
+            "done",
+            "failed",
+            "partial",
+            "discovery_failed",
+            "discovery_empty",
+            "cancelled",
+            "not_ready",
+        ]
+    )
     finished_at: datetime | None = None
     leaves_consumed: int = 0
     leaves_persisted: int = 0

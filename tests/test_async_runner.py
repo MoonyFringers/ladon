@@ -212,12 +212,18 @@ async def test_non_exception_base_exception_outranks_fatal_exception(
 
     interruption = KeyboardInterrupt("stop now")
 
+    interrupt_admitted = asyncio.Event()
+    asset_failed = asyncio.Event()
+
     class _ConcurrentFatalSink:
         async def consume(self, ref: object, client: object) -> object:
             assert isinstance(ref, Ref)
             if ref.url.endswith("/asset"):
+                await interrupt_admitted.wait()
+                asset_failed.set()
                 raise AssetDownloadError("asset failed")
-            await asyncio.sleep(0.01)
+            interrupt_admitted.set()
+            await asset_failed.wait()
             raise interruption
 
     plugin = _MockAsyncPlugin(refs)
@@ -225,13 +231,14 @@ async def test_non_exception_base_exception_outranks_fatal_exception(
     config = RunConfig(async_concurrency=2)
 
     with pytest.raises(KeyboardInterrupt, match="stop now") as exc_info:
-        if entry_point == "async_run_crawl":
-            await async_run_crawl(top_ref, plugin, None, config)  # type: ignore[arg-type]
-        else:
-            plan = CrawlPlan(
-                record=_make_record(), leaves=tuple(refs), errors=()
-            )
-            await execute_plan(plan, plugin, None, config)  # type: ignore[arg-type]
+        async with asyncio.timeout(5):
+            if entry_point == "async_run_crawl":
+                await async_run_crawl(top_ref, plugin, None, config)  # type: ignore[arg-type]
+            else:
+                plan = CrawlPlan(
+                    record=_make_record(), leaves=tuple(refs), errors=()
+                )
+                await execute_plan(plan, plugin, None, config)  # type: ignore[arg-type]
 
     assert exc_info.value is interruption
 
@@ -285,7 +292,7 @@ class TestAsyncRunnerHappyPath:
     ) -> None:
         result = await async_run_crawl(top_ref, plugin, None, config)  # type: ignore[arg-type]
         assert result.leaves_consumed == 3
-        assert result.leaves_persisted == 3
+        assert result.committed == 3
         assert result.leaves_failed == 0
         assert result.errors == ()
 
@@ -313,7 +320,7 @@ class TestAsyncRunnerHappyPath:
             top_ref, plugin, None, config, on_leaf=on_leaf
         )
         assert len(calls) == 3
-        assert result.leaves_persisted == 3
+        assert result.committed == 3
 
     async def test_on_leaf_receives_leaf_and_parent(
         self,
@@ -357,7 +364,7 @@ class TestAsyncRunnerHappyPath:
         p = _MockAsyncPlugin([])  # expander yields no children
         result = await async_run_crawl(top_ref, p, None, config)  # type: ignore[arg-type]
         assert result.leaves_consumed == 0
-        assert result.leaves_persisted == 0
+        assert result.committed == 0
         assert result.leaves_failed == 0
         assert result.errors == ()
         assert isinstance(result.record, _DemoRecord)
@@ -453,7 +460,7 @@ class TestAsyncRunnerErrors:
         p.sink = _FailingSink()
         result = await async_run_crawl(top_ref, p, None, config)  # type: ignore[arg-type]
         assert result.leaves_consumed == 1
-        assert result.leaves_persisted == 1
+        assert result.committed == 1
         assert result.leaves_failed == 1
         assert len(result.errors) == 1
         assert "consume failed" in result.errors[0]
@@ -479,7 +486,7 @@ class TestAsyncRunnerErrors:
             result = await async_run_crawl(top_ref, plugin, None, config)  # type: ignore[arg-type]
 
         assert result.leaves_consumed == 2
-        assert result.leaves_persisted == 2
+        assert result.committed == 2
         assert result.leaves_failed == 1
         assert result.errors == ("ref[1] consume failed: parser bug",)
         assert caplog.records[0].getMessage() == (
@@ -524,9 +531,18 @@ class TestAsyncRunnerErrors:
         config: RunConfig,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
+        # Every leaf is admitted before the first one fails, in source order.
+        turns = [asyncio.Event() for _ in child_refs]
+
         class _AssetFailureSink:
             async def consume(self, ref: object, client: object) -> object:
                 assert isinstance(ref, Ref)
+                index = child_refs.index(ref)
+                if index == len(child_refs) - 1:
+                    turns[0].set()
+                await turns[index].wait()
+                if index + 1 < len(turns):
+                    turns[index + 1].set()
                 raise AssetDownloadError(f"asset unavailable: {ref.url}")
 
         plugin = _MockAsyncPlugin(child_refs)
@@ -538,7 +554,8 @@ class TestAsyncRunnerErrors:
                 AssetDownloadError, match="asset unavailable: .*/leaf/1"
             ),
         ):
-            await async_run_crawl(top_ref, plugin, None, config)  # type: ignore[arg-type]
+            async with asyncio.timeout(5):
+                await async_run_crawl(top_ref, plugin, None, config)  # type: ignore[arg-type]
 
         fatal_logs = [
             record
@@ -685,7 +702,7 @@ class TestAsyncRunnerErrors:
         p.sink = _AlwaysFailSink()
         result = await async_run_crawl(top_ref, p, None, config)  # type: ignore[arg-type]
         assert result.leaves_consumed == 0
-        assert result.leaves_persisted == 0
+        assert result.committed == 0
         assert result.leaves_failed == 3
 
     async def test_on_leaf_not_called_for_failed_leaves(
@@ -719,7 +736,7 @@ class TestAsyncRunnerErrors:
             len(calls) == 1
         )  # only the successful leaf triggered the callback
         assert result.leaves_consumed == 1
-        assert result.leaves_persisted == 1
+        assert result.committed == 1
         assert result.leaves_failed == 1
 
     async def test_on_leaf_exception_is_non_fatal(
@@ -736,7 +753,7 @@ class TestAsyncRunnerErrors:
             top_ref, p, None, config, on_leaf=_failing_on_leaf
         )
         assert result.leaves_consumed == 3
-        assert result.leaves_persisted == 0
+        assert result.committed == 0
         assert result.leaves_failed == 0
         assert len(result.errors) == 3
         assert all("callback failed" in e for e in result.errors)
@@ -747,7 +764,7 @@ class TestAsyncRunnerErrors:
         child_refs: list[Ref],
         config: RunConfig,
     ) -> None:
-        """leaves_consumed + leaves_failed == total leaves in Phase 3, always."""
+        """Consumed and failed leaves add up when none is rejected or not ready."""
 
         # Scenario A: all succeed, no callback
         p = _MockAsyncPlugin(child_refs)
@@ -1227,7 +1244,7 @@ class TestExecutePlan:
         plan = await plan_crawl(top_ref, plugin, None)  # type: ignore[arg-type]
         result = await execute_plan(plan, plugin, None, RunConfig())  # type: ignore[arg-type]
         assert result.leaves_consumed == 3
-        assert result.leaves_persisted == 3
+        assert result.committed == 3
         assert result.leaves_failed == 0
 
     async def test_record_carried_from_plan(
@@ -1314,7 +1331,7 @@ class TestExecutePlan:
             )
 
         assert result.leaves_consumed == 2
-        assert result.leaves_persisted == 2
+        assert result.committed == 2
         assert result.leaves_failed == 1
         assert result.errors == ("ref[1] consume failed: parser bug",)
         assert sorted(progress_calls) == [(1, 3), (2, 3), (3, 3)]
@@ -1380,9 +1397,18 @@ class TestExecutePlan:
         child_refs: list[Ref],
         caplog: pytest.LogCaptureFixture,
     ) -> None:
+        # Every leaf is admitted before the first one fails, in source order.
+        turns = [asyncio.Event() for _ in child_refs]
+
         class _AssetFailureSink:
             async def consume(self, ref: object, client: object) -> object:
                 assert isinstance(ref, Ref)
+                index = child_refs.index(ref)
+                if index == len(child_refs) - 1:
+                    turns[0].set()
+                await turns[index].wait()
+                if index + 1 < len(turns):
+                    turns[index + 1].set()
                 raise AssetDownloadError(f"asset unavailable: {ref.url}")
 
         plugin = _MockAsyncPlugin(child_refs)
@@ -1397,7 +1423,8 @@ class TestExecutePlan:
                 AssetDownloadError, match="asset unavailable: .*/leaf/1"
             ),
         ):
-            await execute_plan(plan, plugin, None, RunConfig())  # type: ignore[arg-type]
+            async with asyncio.timeout(5):
+                await execute_plan(plan, plugin, None, RunConfig())  # type: ignore[arg-type]
 
         fatal_logs = [
             record
@@ -1450,7 +1477,8 @@ class TestExecutePlan:
             )
 
         assert exc_info.value is cancellation
-        assert progress_calls == [(1, 3), (2, 3), (3, 3)]
+        # The third leaf was still queued, so it is skipped.
+        assert progress_calls == [(1, 3), (2, 3)]
         cancellation_logs = [
             record
             for record in caplog.records
@@ -1563,7 +1591,7 @@ class TestExecutePlan:
             on_planned_leaf=bad_callback,
         )
         assert result.leaves_consumed == 3
-        assert result.leaves_persisted == 0
+        assert result.committed == 0
         assert result.leaves_failed == 0
         assert len(result.errors) == 3
 
@@ -1602,12 +1630,12 @@ class TestExecutePlan:
         assert all(t == 3 for _, t in progress_calls)
         assert sorted(d for d, _ in progress_calls) == [1, 2, 3]
 
-    async def test_no_on_leaf_leaves_persisted_equals_consumed(
+    async def test_no_on_leaf_committed_equals_consumed(
         self, top_ref: Ref, plugin: _MockAsyncPlugin
     ) -> None:
         plan = await plan_crawl(top_ref, plugin, None)  # type: ignore[arg-type]
         result = await execute_plan(plan, plugin, None, RunConfig())  # type: ignore[arg-type]
-        assert result.leaves_persisted == result.leaves_consumed
+        assert result.committed == result.leaves_consumed
 
     async def test_empty_plan_returns_zero_result(
         self, plugin: _MockAsyncPlugin
@@ -1619,7 +1647,7 @@ class TestExecutePlan:
         )
         result = await execute_plan(plan, plugin, None, RunConfig())  # type: ignore[arg-type]
         assert result.leaves_consumed == 0
-        assert result.leaves_persisted == 0
+        assert result.committed == 0
         assert result.leaves_failed == 0
         assert result.errors == ("branch err",)
 
