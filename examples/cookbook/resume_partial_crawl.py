@@ -135,11 +135,9 @@ def crawl_one(
         return None
 
     print(f"persisted {result.leaves_persisted} item(s)")
-    branch_errors = [
-        error for error in result.errors if error.startswith("expander branch")
-    ]
-    if branch_errors:
-        print(f"partial branches: {branch_errors}")
+    for failure in result.failures:
+        if failure.branch_isolated:
+            print(f"partial branch {failure.ref}: {failure.message}")
     return result
 
 

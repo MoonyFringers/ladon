@@ -96,11 +96,34 @@ class MySink:
 `LeafUnavailableError` signals that the leaf is temporarily unavailable;
 the runner records the failure and moves on. Unexpected exceptions from a
 Sink are recorded the same way so other independent leaves still run; their
-text remains visible in `RunResult.errors`. Cancellation and explicitly fatal
+text remains visible in `RunResult.failures`. Cancellation and explicitly fatal
 `AssetDownloadError` propagate instead of being counted as leaf failures.
 Expansion exceptions also retain their typed contract when raised by a Sink:
 `ExpansionNotReadyError`, `PartialExpansionError`, and
 `ChildListUnavailableError` propagate unchanged.
+
+Raise `InputDataError` when the fetch worked but the source's data cannot
+become a record, such as a withdrawn page or a missing mandatory field. Its
+failure has `reason_category="input_data"`, which separates it from a plugin
+that needs fixing, and it is logged as a warning.
+
+When a failed request is the reason, raise from its error. The failure is then
+`retryable` if the HTTP error is:
+
+```python
+from ladon import InputDataError, LeafUnavailableError
+
+result = client.get(ref.url)
+if not result.ok:
+    raise LeafUnavailableError("product page failed") from result.error
+product = parse_product(result.value)
+if product.withdrawn:
+    raise InputDataError("product was withdrawn")
+```
+
+Pass `retryable=True` or `retryable=False` to `InputDataError` to decide it
+yourself. In an Expander `InputDataError` is fatal: to skip only one branch,
+raise `PartialExpansionError` or `ChildListUnavailableError`.
 
 ### CrawlPlugin
 
@@ -182,7 +205,9 @@ class AsyncProductSink:
         result = await client.get(str(ref))
         if not result.ok:
             from ladon.plugins.errors import LeafUnavailableError
-            raise LeafUnavailableError(f"fetch failed: {result.error}")
+            raise LeafUnavailableError(
+                f"fetch failed: {result.error}"
+            ) from result.error
         return parse_product(result.value)
 ```
 
@@ -214,7 +239,8 @@ asyncio.run(main())
 
 ## Error taxonomy
 
-All errors are in `ladon.plugins.errors` and `ladon.networking.errors`.
+Errors are in `ladon.plugins.errors` and `ladon.networking.errors`, except
+`InputDataError`, which is in `ladon.run`. All can be imported from `ladon`.
 
 | Error | Layer | Meaning |
 |---|---|---|
@@ -222,6 +248,7 @@ All errors are in `ladon.plugins.errors` and `ladon.networking.errors`.
 | `PartialExpansionError` | Plugin | Some branches unavailable; log and continue |
 | `ChildListUnavailableError` | Plugin | Child list fetch failed |
 | `LeafUnavailableError` | Plugin | Individual leaf unavailable |
+| `InputDataError` | Plugin | The source's data cannot become a record |
 | `CircuitOpenError` | Networking | Host circuit breaker is open |
 | `RobotsBlockedError` | Networking | robots.txt disallows the URL |
 | `RequestTimeoutError` | Networking | Request exceeded timeout |

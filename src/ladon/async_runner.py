@@ -21,7 +21,7 @@ the sync runner: when any expander raises it, the coroutine raises immediately
 and the caller must schedule a retry.
 
 Ordinary exceptions from a leaf ``consume()`` call are isolated per leaf and
-recorded in ``RunResult.errors``. ``AssetDownloadError`` retains its explicitly
+recorded in ``RunResult.failures``. ``AssetDownloadError`` retains its explicitly
 fatal contract, while cancellation and other ``BaseException`` subclasses
 propagate unchanged.
 
@@ -36,6 +36,7 @@ import inspect
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from typing_extensions import TypeVar
@@ -50,8 +51,10 @@ from ladon.plugins.errors import (
 )
 from ladon.run import (
     BoundRun,
+    CrawlFailure,
     RunContext,
     bind_run,
+    make_failure,
     make_identity,
     run_id_filter,
 )
@@ -79,12 +82,16 @@ AsyncOnPlannedLeafCallback = Callable[
 logger = logging.getLogger(__name__)
 logger.addFilter(run_id_filter)
 
+# (consumed, persisted, problem), where problem is the error string and the
+# failure of the leaf. A leaf has at most one.
+_LeafOutcome = tuple[bool, bool, tuple[str, CrawlFailure] | None]
+
 
 def _raise_first_fatal_outcome(
-    outcomes: list[tuple[bool, bool, list[str]] | BaseException],
+    outcomes: list[_LeafOutcome | BaseException],
     *,
     plugin_name: str,
-) -> list[tuple[bool, bool, list[str]]]:
+) -> list[_LeafOutcome]:
     """Log every fatal leaf outcome, then propagate the highest priority."""
     first_exception: Exception | None = None
     first_base_exception: BaseException | None = None
@@ -103,7 +110,7 @@ def _raise_first_fatal_outcome(
     if first_exception is not None:
         raise first_exception
 
-    return cast(list[tuple[bool, bool, list[str]]], outcomes)
+    return cast(list[_LeafOutcome], outcomes)
 
 
 async def async_run_crawl(
@@ -129,7 +136,7 @@ async def async_run_crawl(
                   :func:`~ladon.run.current_run`.
 
     Returns:
-        RunResult with counts and any per-leaf error messages.
+        RunResult with counts and any branch or leaf failures.
 
     Raises:
         ExpansionNotReadyError:     Any expander or the Sink raised this. The
@@ -167,6 +174,7 @@ async def _async_run_crawl(
     )
 
     errors: list[str] = []
+    failures: list[CrawlFailure] = []
 
     # Phase 1 — sequential await through all expanders.
     #
@@ -176,20 +184,29 @@ async def _async_run_crawl(
     #   - ChildListUnavailableError → branch skipped, error accumulated (non-first only)
     first_expansion = await plugin.expanders[0].expand(top_ref, client)
     top_record: object = first_expansion.record
-    pairs: list[tuple[object, object]] = [
-        (child_ref, first_expansion.record)
+    nodes: list[tuple[object, object, object]] = [
+        (child_ref, first_expansion.record, top_ref)
         for child_ref in first_expansion.child_refs
     ]
 
     for expander in plugin.expanders[1:]:
-        next_pairs: list[tuple[object, object]] = []
-        for ref, _ in pairs:
+        next_nodes: list[tuple[object, object, object]] = []
+        for ref, _, parent_ref in nodes:
             try:
                 expansion = await expander.expand(ref, client)
             except ExpansionNotReadyError:
                 raise
             except (PartialExpansionError, ChildListUnavailableError) as exc:
                 errors.append(f"expander branch '{ref}': {exc}")
+                failures.append(
+                    make_failure(
+                        "expand",
+                        exc,
+                        ref=ref,
+                        parent_ref=parent_ref,
+                        branch_isolated=True,
+                    )
+                )
                 logger.warning(
                     "expander branch failed",
                     extra={
@@ -201,24 +218,24 @@ async def _async_run_crawl(
                 )
                 continue
             for child_ref in expansion.child_refs:
-                next_pairs.append((child_ref, expansion.record))
-        pairs = next_pairs
+                next_nodes.append((child_ref, expansion.record, ref))
+        nodes = next_nodes
 
     # Phase 2 — apply leaf limit.
     if config.leaf_limit > 0:
-        pairs = pairs[: config.leaf_limit]
+        nodes = nodes[: config.leaf_limit]
 
     # Phase 3 — concurrent sink calls bounded by Semaphore.
     semaphore = asyncio.Semaphore(config.async_concurrency)
 
     async def _process_leaf(
-        i: int, leaf_ref: object, parent_record: object
-    ) -> tuple[bool, bool, list[str]] | BaseException:
-        """Returns (consumed, persisted, leaf_errors).
+        i: int, leaf_ref: object, parent_record: object, parent_ref: object
+    ) -> _LeafOutcome | BaseException:
+        """Returns (consumed, persisted, problem).
 
         consumed=True  when sink.consume() succeeded.
         persisted=True when consumed AND on_leaf succeeded (or no callback).
-        leaf_errors    holds at most one error string.
+        problem        is None when both succeeded.
         """
         async with semaphore:
             _parent_repr = repr(parent_record)
@@ -228,6 +245,9 @@ async def _async_run_crawl(
             try:
                 leaf_record = await plugin.sink.consume(leaf_ref, client)
             except LeafUnavailableError as exc:
+                failure = make_failure(
+                    "consume", exc, ref=leaf_ref, parent_ref=parent_ref
+                )
                 logger.warning(
                     "leaf unavailable — ref[%d] parent=%s error=%s",
                     i,
@@ -239,12 +259,23 @@ async def _async_run_crawl(
                         "error": str(exc),
                     },
                 )
-                return (False, False, [f"ref[{i}] consume failed: {exc}"])
+                return (
+                    False,
+                    False,
+                    (f"ref[{i}] consume failed: {exc}", failure),
+                )
             except FATAL_PLUGIN_ERRORS:
                 raise
             except Exception as exc:
+                failure = make_failure(
+                    "consume", exc, ref=leaf_ref, parent_ref=parent_ref
+                )
                 log_leaf_exception(exc, i, plugin.name)
-                return (False, False, [f"ref[{i}] consume failed: {exc}"])
+                return (
+                    False,
+                    False,
+                    (f"ref[{i}] consume failed: {exc}", failure),
+                )
             except BaseException as exc:
                 # Any non-Exception BaseException that escapes a Task can be
                 # mangled or crash the event loop through CPython's Task
@@ -255,8 +286,11 @@ async def _async_run_crawl(
             if on_leaf is not None:
                 try:
                     await on_leaf(leaf_record, parent_record)
-                    return (True, True, [])
+                    return (True, True, None)
                 except Exception as exc:
+                    failure = make_failure(
+                        "callback", exc, ref=leaf_ref, parent_ref=parent_ref
+                    )
                     logger.warning(
                         "on_leaf callback failed — ref[%d] parent=%s error=%s",
                         i,
@@ -268,7 +302,11 @@ async def _async_run_crawl(
                             "error": str(exc),
                         },
                     )
-                    return (True, False, [f"ref[{i}] callback failed: {exc}"])
+                    return (
+                        True,
+                        False,
+                        (f"ref[{i}] callback failed: {exc}", failure),
+                    )
                 except BaseException as exc:
                     # Any non-Exception BaseException that escapes a Task can be
                     # mangled or crash the event loop through CPython's Task
@@ -276,12 +314,12 @@ async def _async_run_crawl(
                     # original exception unchanged.
                     return exc
 
-            return (True, True, [])
+            return (True, True, None)
 
     outcomes = await asyncio.gather(
         *[
-            _process_leaf(i, leaf_ref, parent)
-            for i, (leaf_ref, parent) in enumerate(pairs)
+            _process_leaf(i, leaf_ref, parent_record, parent_ref)
+            for i, (leaf_ref, parent_record, parent_ref) in enumerate(nodes)
         ],
         return_exceptions=True,
     )
@@ -294,14 +332,16 @@ async def _async_run_crawl(
         outcomes, plugin_name=plugin.name
     )
 
-    for consumed, persisted, leaf_errors in leaf_outcomes:
+    for consumed, persisted, problem in leaf_outcomes:
         if consumed:
             leaves_consumed += 1
         else:
             leaves_failed += 1
         if persisted:
             leaves_persisted += 1
-        errors.extend(leaf_errors)
+        if problem is not None:
+            errors.append(problem[0])
+            failures.append(problem[1])
 
     logger.info(
         "async_run_crawl finished",
@@ -319,6 +359,7 @@ async def _async_run_crawl(
         leaves_persisted=leaves_persisted,
         leaves_failed=leaves_failed,
         errors=tuple(errors),
+        failures=tuple(failures),
     )
 
 
@@ -381,7 +422,7 @@ async def plan_crawl(
     """Run Phase 1 (tree traversal) asynchronously and return a CrawlPlan.
 
     Traverses all expanders in order and collects every leaf ref.  Does not
-    call the sink.  Branch failures are recorded in ``CrawlPlan.errors``.
+    call the sink.  Branch failures are recorded in ``CrawlPlan.failures``.
 
     Note: unlike ``async_run_crawl``, this function does not accept a
     ``config`` argument — Phase 1 (tree traversal) has no configurable
@@ -426,20 +467,33 @@ async def _plan_crawl(
     )
 
     errors: list[str] = []
+    failures: list[CrawlFailure] = []
 
     first_expansion = await plugin.expanders[0].expand(top_ref, client)
     top_record: object = first_expansion.record
-    current_refs: list[object] = list(first_expansion.child_refs)
+    # (ref, parent_ref)
+    nodes: list[tuple[object, object]] = [
+        (child_ref, top_ref) for child_ref in first_expansion.child_refs
+    ]
 
     for expander in plugin.expanders[1:]:
-        next_refs: list[object] = []
-        for ref in current_refs:
+        next_nodes: list[tuple[object, object]] = []
+        for ref, parent_ref in nodes:
             try:
                 expansion = await expander.expand(ref, client)
             except ExpansionNotReadyError:
                 raise
             except (PartialExpansionError, ChildListUnavailableError) as exc:
                 errors.append(f"expander branch '{ref}': {exc}")
+                failures.append(
+                    make_failure(
+                        "expand",
+                        exc,
+                        ref=ref,
+                        parent_ref=parent_ref,
+                        branch_isolated=True,
+                    )
+                )
                 logger.warning(
                     "expander branch failed",
                     extra={
@@ -450,20 +504,23 @@ async def _plan_crawl(
                     },
                 )
                 continue
-            next_refs.extend(expansion.child_refs)
-        current_refs = next_refs
+            next_nodes.extend(
+                (child_ref, ref) for child_ref in expansion.child_refs
+            )
+        nodes = next_nodes
 
     logger.info(
         "plan_crawl finished",
-        extra={"plugin": plugin.name, "leaf_count": len(current_refs)},
+        extra={"plugin": plugin.name, "leaf_count": len(nodes)},
     )
     # This cast is where the deliberately erased chain interior meets the sink.
     return cast(
         "CrawlPlan[AsyncPlanLeafRefT]",
         CrawlPlan(
             record=top_record,
-            leaves=tuple(current_refs),
+            leaves=tuple(ref for ref, _ in nodes),
             errors=tuple(errors),
+            failures=tuple(failures),
         ),
     )
 
@@ -514,8 +571,9 @@ async def execute_plan(
                      identical object.
 
     Returns:
-        RunResult with counts and any per-leaf error messages.  Phase 1
-        errors from the plan are carried forward into ``RunResult.errors``.
+        RunResult with counts and any branch or leaf failures.  Phase 1
+        failures from the plan are carried forward into
+        ``RunResult.failures``.
 
     Raises:
         ExpansionNotReadyError: Raised from the Sink and propagates.
@@ -530,10 +588,14 @@ async def execute_plan(
         BaseException:          Other fatal BaseException subclasses raised
                                 by a leaf task propagate unchanged.
         ValueError:             ``context`` is not the object the plan was made
-                                with, or ``plan.context`` was changed after
-                                planning. Raised before any leaf is processed.
+                                with, ``plan.context`` was changed after
+                                planning, or ``plan.failures`` holds anything
+                                but isolated expansion failures. Raised before
+                                any leaf is processed.
     """
-    with bind_run(plan.identity_for(context)):
+    identity = plan.identity_for(context)
+    plan.check_failures()
+    with bind_run(identity):
         return await _execute_plan(
             plan, plugin, client, config, on_planned_leaf, on_progress
         )
@@ -559,6 +621,7 @@ async def _execute_plan(
             "on_progress must be a synchronous callable; async callables "
             "are not supported"
         )
+    errors, failures = plan.carried_forward(datetime.now(UTC))
     leaves = plan.leaves
     if config.leaf_limit > 0:
         leaves = leaves[: config.leaf_limit]
@@ -570,18 +633,17 @@ async def _execute_plan(
         extra={"plugin": plugin.name, "leaf_count": total},
     )
 
-    errors: list[str] = list(plan.errors)
     semaphore = asyncio.Semaphore(config.async_concurrency)
     done_count = 0
 
     async def _process_leaf(
         i: int, leaf_ref: AsyncPlannedLeafRefT
-    ) -> tuple[bool, bool, list[str]] | BaseException:
-        """Returns (consumed, persisted, leaf_errors).
+    ) -> _LeafOutcome | BaseException:
+        """Returns (consumed, persisted, problem).
 
         consumed=True  when sink.consume() succeeded.
         persisted=True when consumed AND on_planned_leaf succeeded (or no callback).
-        leaf_errors    holds at most one error string.
+        problem        is None when both succeeded.
         """
         nonlocal done_count
 
@@ -607,6 +669,9 @@ async def _execute_plan(
             try:
                 leaf_record = await plugin.sink.consume(leaf_ref, client)
             except LeafUnavailableError as exc:
+                failure = make_failure(
+                    "consume", exc, ref=leaf_ref, parent_ref=None
+                )
                 logger.warning(
                     "leaf unavailable — ref[%d] error=%s",
                     i,
@@ -620,18 +685,29 @@ async def _execute_plan(
                 done_count += 1
                 if (progress_error := _fire_progress()) is not None:
                     return progress_error
-                return (False, False, [f"ref[{i}] consume failed: {exc}"])
+                return (
+                    False,
+                    False,
+                    (f"ref[{i}] consume failed: {exc}", failure),
+                )
             except FATAL_PLUGIN_ERRORS:
                 done_count += 1
                 if (progress_error := _fire_progress()) is not None:
                     return progress_error
                 raise
             except Exception as exc:
+                failure = make_failure(
+                    "consume", exc, ref=leaf_ref, parent_ref=None
+                )
                 log_leaf_exception(exc, i, plugin.name)
                 done_count += 1
                 if (progress_error := _fire_progress()) is not None:
                     return progress_error
-                return (False, False, [f"ref[{i}] consume failed: {exc}"])
+                return (
+                    False,
+                    False,
+                    (f"ref[{i}] consume failed: {exc}", failure),
+                )
             except BaseException as exc:
                 done_count += 1
                 if (progress_error := _fire_progress()) is not None:
@@ -648,8 +724,11 @@ async def _execute_plan(
                     done_count += 1
                     if (progress_error := _fire_progress()) is not None:
                         return progress_error
-                    return (True, True, [])
+                    return (True, True, None)
                 except Exception as exc:
+                    failure = make_failure(
+                        "callback", exc, ref=leaf_ref, parent_ref=None
+                    )
                     logger.warning(
                         "on_planned_leaf callback failed — ref[%d] error=%s",
                         i,
@@ -663,7 +742,11 @@ async def _execute_plan(
                     done_count += 1
                     if (progress_error := _fire_progress()) is not None:
                         return progress_error
-                    return (True, False, [f"ref[{i}] callback failed: {exc}"])
+                    return (
+                        True,
+                        False,
+                        (f"ref[{i}] callback failed: {exc}", failure),
+                    )
                 except BaseException as exc:
                     done_count += 1
                     if (progress_error := _fire_progress()) is not None:
@@ -677,7 +760,7 @@ async def _execute_plan(
             done_count += 1
             if (progress_error := _fire_progress()) is not None:
                 return progress_error
-            return (True, True, [])
+            return (True, True, None)
 
     outcomes = await asyncio.gather(
         *[_process_leaf(i, leaf_ref) for i, leaf_ref in enumerate(leaves)],
@@ -692,14 +775,16 @@ async def _execute_plan(
         outcomes, plugin_name=plugin.name
     )
 
-    for consumed, persisted, leaf_errors in leaf_outcomes:
+    for consumed, persisted, problem in leaf_outcomes:
         if consumed:
             leaves_consumed += 1
         else:
             leaves_failed += 1
         if persisted:
             leaves_persisted += 1
-        errors.extend(leaf_errors)
+        if problem is not None:
+            errors.append(problem[0])
+            failures.append(problem[1])
 
     logger.info(
         "execute_plan finished",
@@ -716,4 +801,5 @@ async def _execute_plan(
         leaves_persisted=leaves_persisted,
         leaves_failed=leaves_failed,
         errors=tuple(errors),
+        failures=tuple(failures),
     )

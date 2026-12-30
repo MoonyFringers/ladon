@@ -113,10 +113,11 @@ specific meaning that tells the runner exactly what to do:
 | `PartialExpansionError` | Child list incomplete | **First expander:** abort the run (re-raised to caller). **Non-first expander:** log and skip the branch. |
 | `ChildListUnavailableError` | Child list unreachable | **First expander:** abort the run (re-raised to caller). **Non-first expander:** log and skip the branch. |
 | `LeafUnavailableError` | Leaf fetch failed | Log, record the failure, and continue, as for other non-fatal Sink exceptions |
+| `InputDataError` | Source data cannot become a record | **Sink:** as for `LeafUnavailableError`. **Any expander:** abort the run (re-raised to caller). |
 
 Your plugin raises the right typed exception when it can. During leaf
-processing, the runner also records unexpected `Exception` text in
-`RunResult.errors` and continues with independent leaves, so a single bad leaf
+processing, the runner also records unexpected `Exception` values in
+`RunResult.failures` and continues with independent leaves, so a single bad leaf
 does not discard the rest of the crawl. Explicitly fatal
 `AssetDownloadError`, cancellation, and other `BaseException` subclasses still
 propagate to the caller.

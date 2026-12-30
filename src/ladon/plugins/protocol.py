@@ -98,6 +98,7 @@ class Sink(Protocol[SinkRefT_contra, SinkRecordT_co]):
 
         Raises:
             LeafUnavailableError: ref could not be fetched or parsed.
+            InputDataError: the source's data cannot become a record.
         """
         ...
 

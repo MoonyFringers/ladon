@@ -135,6 +135,9 @@ executionEnvironments = [
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 asyncio_mode = "auto"
+filterwarnings = [
+    "ignore:the 'errors' field is deprecated; read 'failures' instead:DeprecationWarning",
+]
 
 # ----------------------------------------
 # COVERAGE

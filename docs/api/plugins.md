@@ -12,7 +12,8 @@ Ladon ships two parallel protocol hierarchies: sync and async.
 Use `run_plugin()` for the normal whole-plugin path: it calls
 `plugin.source.discover(client)` once, runs every discovered root in source
 order, and returns a `PluginRunResult`. The aggregate exposes total leaf
-counts and errors while retaining a `RunResult` per root in `results`.
+counts and retains a `RunResult` per root in `results`, each with its own
+`failures`.
 `RunConfig.leaf_limit` applies separately to every discovered root. If a
 later root raises a globally fatal error, earlier roots may already have run
 their `on_leaf` callback; make that callback idempotent when retrying a whole
@@ -40,5 +41,9 @@ methods and accept `AsyncHttpClientProtocol` instead of
 ::: ladon.plugins.models
 
 ## Errors
+
+A Sink or callback can also raise
+[`InputDataError`](runner.md#inputdataerror), which marks the failure as caused
+by the source's data.
 
 ::: ladon.plugins.errors

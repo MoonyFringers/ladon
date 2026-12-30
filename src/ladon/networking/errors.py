@@ -26,7 +26,12 @@ class RobotsBlockedError(HttpClientError):
 
 
 class RequestTimeoutError(HttpClientError):
-    """Raised when a request exceeds a configured timeout."""
+    """Raised when a request exceeds a configured timeout.
+
+    ``retryable`` is ``True``: a later run may succeed.
+    """
+
+    retryable: bool = True
 
 
 class TransientNetworkError(HttpClientError):
@@ -34,9 +39,12 @@ class TransientNetworkError(HttpClientError):
     DNS resolution failure).
 
     Ladon retries these internally; by the time this error reaches the caller
-    all configured retries are exhausted.  Do not retry externally on this
-    error — the internal retry budget has already been spent.
+    all configured retries are exhausted.  Do not retry in this run — the
+    internal retry budget has already been spent.  ``retryable`` is ``True``
+    because a later run may succeed.
     """
+
+    retryable: bool = True
 
 
 class RateLimitedError(HttpClientError):
@@ -51,7 +59,10 @@ class RateLimitedError(HttpClientError):
         retry_after: The ``Retry-After`` delay in seconds parsed from the
             final blocked response, or ``None`` if the header was absent or
             unparseable.
+        retryable: ``True``, because a later run may succeed.
     """
+
+    retryable: bool = True
 
     def __init__(self, status_code: int, retry_after: float | None) -> None:
         msg = f"rate limited by server (HTTP {status_code})"

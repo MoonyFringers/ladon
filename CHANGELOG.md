@@ -38,6 +38,18 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   under the identity it was planned with. Planning without a context is the
   exception: it has no identity of its own, leaves `current_run()` as it was,
   and the run starts when the plan is executed.
+- **Structured failures** (ADR-017, #193) — `RunResult.failures` and
+  `CrawlPlan.failures` hold one `CrawlFailure` per skipped branch, failed leaf
+  or failed callback, with its stage, refs, exception, category, `retryable`
+  flag and UTC time. Fatal errors still propagate and are not recorded.
+  `execute_plan*()` raises `ValueError` for a plan holding anything but isolated
+  expansion failures.
+- **`InputDataError`** — raise it from a sink when the source's data is at
+  fault, for example for a withdrawn page. The failure gets
+  `reason_category="input_data"` and is logged as a warning.
+- **`retryable = True`** on `RequestTimeoutError`, `TransientNetworkError` and
+  `RateLimitedError`: a later run may succeed. `raise ... from result.error`
+  passes it on to the `CrawlFailure`.
 
 ### Changed
 
@@ -49,6 +61,11 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`FetchPredicate.accepts() -> bool`** — use `evaluate() -> Verdict` instead.
   The boolean API remains supported for one full minor release and emits a
   `DeprecationWarning` on every legacy invocation.
+- **Reading `errors`** on `RunResult`, `PluginRunResult` and `CrawlPlan` — use
+  `failures` instead; for a `PluginRunResult`, those of each entry in `results`.
+  Reading emits a `DeprecationWarning` and keeps working for one minor release.
+  `errors` is still a required constructor argument and its strings are
+  unchanged.
 
 ### Removed
 

@@ -108,6 +108,7 @@ class AsyncSink(Protocol[AsyncSinkRefT_contra, AsyncSinkRecordT_co]):
 
         Raises:
             LeafUnavailableError: ref could not be fetched or parsed.
+            InputDataError: the source's data cannot become a record.
         """
         ...
 

@@ -24,7 +24,7 @@ class PartialExpansionError(PluginError):
     response returned fewer items than the declared total).
 
     Runner behaviour: non-fatal for non-first expanders — the affected
-    branch is isolated and recorded in ``RunResult.errors``. Propagates
+    branch is isolated and recorded in ``RunResult.failures``. Propagates
     unchanged from the first expander. Always fatal from a Sink because
     Phase 3 has no branch to isolate.
 
