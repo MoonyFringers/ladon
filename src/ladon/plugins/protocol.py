@@ -136,7 +136,7 @@ class CrawlPlugin(
 
     CLI convention
     --------------
-    When loaded via ``ladon run --plugin module:Class``, the CLI
+    When loaded via ``ladon run`` or ``ladon run-plugin``, the CLI
     instantiates the plugin as ``plugin_cls(client=client)``.  Adapters
     intended for CLI use **must** accept ``client`` as a keyword argument
     in ``__init__``.  This constraint is not enforced by the Protocol

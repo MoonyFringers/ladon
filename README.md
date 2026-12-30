@@ -77,26 +77,35 @@ is the worked example.
 ```
 ladon info
 ladon run --plugin MODULE:CLASS --ref URL [--respect-robots-txt]
+ladon run-plugin --plugin MODULE:CLASS [--respect-robots-txt]
 ladon --version
 ```
 
 | command | description |
 |---|---|
 | `ladon info` | Print Ladon version, Python version, and platform |
-| `ladon run` | Run a crawl using a dynamically loaded plugin class |
+| `ladon run` | Run one ref using a plugin |
+| `ladon run-plugin` | Discover and run all roots using a plugin |
 | `ladon --version` | Print the installed version |
 
-`ladon run` flags:
+Run command flags:
 
 | flag | required | description |
 |---|---|---|
 | `--plugin MODULE:CLASS` | yes | Dotted import path to the `CrawlPlugin` class |
-| `--ref URL` | yes | Top-level reference URL passed to the plugin |
+| `--ref URL` | for `run` | Top-level reference URL passed to the plugin |
 | `--respect-robots-txt` | no | Honour `Disallow` rules and `Crawl-delay` directives |
 
-Exit codes: `0` success · `1` fatal error · `2` partial failures · `3` data not ready (retry later)
+| exit code | meaning |
+|---|---|
+| `0` | done |
+| `1` | failed, or an error before the run |
+| `2` | partial; also invalid command usage |
+| `3` | discovery failed or empty |
+| `4` | cancelled |
+| `75` | not ready, retry later |
 
-`ladon run` uses default `HttpClientConfig` settings. For retries, rate
+Both run commands use default `HttpClientConfig` settings. For retries, rate
 limiting, circuit breaking, or a persistence layer, call `run_plugin()`
 directly from Python; use `run_crawl()` when your application already owns a
 single top-level ref — see

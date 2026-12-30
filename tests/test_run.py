@@ -853,3 +853,22 @@ def test_plan_subclass_with_its_own_constructor_can_be_filtered() -> None:
     ):
         assert type(derived) is CrawlPlan
         assert derived == CrawlPlan("top", leaves, ("broken",))
+
+
+def test_exit_code_for_every_status() -> None:
+    from ladon import RunStatus, exit_code_for
+    from ladon.run import exit_code_for as module_exit_code_for
+
+    expected = {
+        RunStatus.DONE: 0,
+        RunStatus.FAILED: 1,
+        RunStatus.PARTIAL: 2,
+        RunStatus.DISCOVERY_FAILED: 3,
+        RunStatus.DISCOVERY_EMPTY: 3,
+        RunStatus.CANCELLED: 4,
+        RunStatus.NOT_READY: 75,
+    }
+    assert set(expected) == set(RunStatus)
+    assert exit_code_for is module_exit_code_for
+    for status, code in expected.items():
+        assert exit_code_for(status) == code

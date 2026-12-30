@@ -66,6 +66,7 @@ from .run import (
     RunSnapshot,
     RunStatus,
     current_run,
+    exit_code_for,
 )
 from .runner import (
     CrawlPlan,
@@ -122,6 +123,7 @@ __all__ = [
     # Run record and discovery
     "RunSnapshot",
     "RunStatus",
+    "exit_code_for",
     "RootCounts",
     "RootOutcome",
     "RootStatus",

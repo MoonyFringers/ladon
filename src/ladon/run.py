@@ -33,6 +33,7 @@ __all__ = [
     "RunSnapshot",
     "RunStatus",
     "current_run",
+    "exit_code_for",
 ]
 
 
@@ -312,6 +313,27 @@ class RunStatus(StrEnum):
     DISCOVERY_EMPTY = "discovery_empty"
     CANCELLED = "cancelled"
     NOT_READY = "not_ready"
+
+
+_EXIT_CODES: dict[RunStatus, int] = {
+    RunStatus.DONE: 0,
+    RunStatus.FAILED: 1,
+    RunStatus.PARTIAL: 2,
+    RunStatus.DISCOVERY_FAILED: 3,
+    RunStatus.DISCOVERY_EMPTY: 3,
+    RunStatus.CANCELLED: 4,
+    RunStatus.NOT_READY: 75,
+}
+
+
+def exit_code_for(status: RunStatus) -> int:
+    """Return the exit code for a terminal status.
+
+    ``done``: 0; ``failed``: 1; ``partial``: 2;
+    ``discovery_failed`` and ``discovery_empty``: 3; ``cancelled``: 4;
+    ``not_ready``: 75 (EX_TEMPFAIL).
+    """
+    return _EXIT_CODES[status]
 
 
 class RootStatus(StrEnum):
