@@ -35,6 +35,7 @@ import asyncio
 import inspect
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import Any, cast
 
 from typing_extensions import TypeVar
@@ -46,6 +47,13 @@ from ladon.plugins.errors import (
     ExpansionNotReadyError,
     LeafUnavailableError,
     PartialExpansionError,
+)
+from ladon.run import (
+    BoundRun,
+    RunContext,
+    bind_run,
+    make_identity,
+    run_id_filter,
 )
 from ladon.runner import (
     FATAL_PLUGIN_ERRORS,
@@ -69,6 +77,7 @@ AsyncOnPlannedLeafCallback = Callable[
 ]
 
 logger = logging.getLogger(__name__)
+logger.addFilter(run_id_filter)
 
 
 def _raise_first_fatal_outcome(
@@ -103,6 +112,8 @@ async def async_run_crawl(
     client: AsyncHttpClientProtocol,
     config: RunConfig,
     on_leaf: AsyncOnLeafCallback[AsyncLeafRecordT, object] | None = None,
+    *,
+    context: RunContext | None = None,
 ) -> RunResult:
     """Run a single top-level ref through an async plugin adapter stack.
 
@@ -113,6 +124,9 @@ async def async_run_crawl(
         config:   Run-level configuration (limits, concurrency).
         on_leaf:  Optional async callback invoked after each successful leaf
                   consume. Receives (leaf_record, parent_record).
+        context:  Optional run identity; without a ``run_id``, one is
+                  generated. Readable inside the run through
+                  :func:`~ladon.run.current_run`.
 
     Returns:
         RunResult with counts and any per-leaf error messages.
@@ -130,6 +144,18 @@ async def async_run_crawl(
                                     by a leaf task propagate unchanged.
         ValueError:                 Plugin has no expanders configured.
     """
+    with bind_run(make_identity(context)):
+        return await _async_run_crawl(top_ref, plugin, client, config, on_leaf)
+
+
+async def _async_run_crawl(
+    top_ref: object,
+    plugin: AsyncCrawlPlugin[Any, Any, AsyncLeafRecordT],
+    client: AsyncHttpClientProtocol,
+    config: RunConfig,
+    on_leaf: AsyncOnLeafCallback[AsyncLeafRecordT, object] | None,
+) -> RunResult:
+    """Body of ``async_run_crawl``, run under the caller's binding."""
     if not plugin.expanders:
         raise ValueError(
             f"AsyncCrawlPlugin '{plugin.name}' has no expanders configured"
@@ -301,6 +327,8 @@ async def async_run_plugin(
     client: AsyncHttpClientProtocol,
     config: RunConfig,
     on_leaf: AsyncOnLeafCallback[AsyncLeafRecordT, object] | None = None,
+    *,
+    context: RunContext | None = None,
 ) -> PluginRunResult:
     """Discover and run every top-level ref exposed by an async plugin.
 
@@ -309,6 +337,10 @@ async def async_run_plugin(
     roots in source order. Each root retains the existing bounded concurrent
     leaf processing from :func:`async_run_crawl`; roots are intentionally not
     run concurrently so the public API has one clear concurrency boundary.
+
+    The whole call is one run: discovery and every root share the identity
+    given by ``context``, or a generated one, readable inside the run through
+    :func:`~ladon.run.current_run`.
 
     Discovery and globally-fatal per-root errors propagate unchanged rather
     than being converted into a partial aggregate. Earlier roots may already
@@ -329,14 +361,13 @@ async def async_run_plugin(
             :func:`async_run_crawl` invocation propagate unchanged.
     """
 
-    top_refs = tuple(await plugin.source.discover(client))
-    results: list[RunResult] = []
-    for top_ref in top_refs:
-        results.append(
-            await async_run_crawl(
-                top_ref, plugin, client, config, on_leaf=on_leaf
+    with bind_run(make_identity(context)):
+        top_refs = tuple(await plugin.source.discover(client))
+        results: list[RunResult] = []
+        for top_ref in top_refs:
+            results.append(
+                await _async_run_crawl(top_ref, plugin, client, config, on_leaf)
             )
-        )
     return PluginRunResult.from_runs(top_refs, tuple(results))
 
 
@@ -344,6 +375,8 @@ async def plan_crawl(
     top_ref: object,
     plugin: AsyncCrawlPlugin[Any, AsyncPlanLeafRefT, Any],
     client: AsyncHttpClientProtocol,
+    *,
+    context: RunContext | None = None,
 ) -> CrawlPlan[AsyncPlanLeafRefT]:
     """Run Phase 1 (tree traversal) asynchronously and return a CrawlPlan.
 
@@ -354,6 +387,11 @@ async def plan_crawl(
     ``config`` argument — Phase 1 (tree traversal) has no configurable
     parameters.
 
+    With ``context``, planning is the first half of a run: its identity is
+    current during the traversal, and the returned plan carries it so that
+    execution reuses it, a generated ID included. Without ``context`` the
+    plan has no identity and :func:`~ladon.run.current_run` is left alone.
+
     Raises:
         ExpansionNotReadyError:     Any expander raised this — run is globally
                                     premature; caller should retry later.
@@ -361,6 +399,22 @@ async def plan_crawl(
         ChildListUnavailableError:  Raised only from the first expander.
         ValueError:                 Plugin has no expanders configured.
     """
+    if context is None:
+        return await _plan_crawl(top_ref, plugin, client)
+    identity = make_identity(context)
+    with bind_run(identity):
+        plan = await _plan_crawl(top_ref, plugin, client)
+    return replace(
+        plan, context=context, _bound_run=BoundRun(context, identity)
+    )
+
+
+async def _plan_crawl(
+    top_ref: object,
+    plugin: AsyncCrawlPlugin[Any, AsyncPlanLeafRefT, Any],
+    client: AsyncHttpClientProtocol,
+) -> CrawlPlan[AsyncPlanLeafRefT]:
+    """Body of ``plan_crawl``, run under the caller's binding."""
     if not plugin.expanders:
         raise ValueError(
             f"AsyncCrawlPlugin '{plugin.name}' has no expanders configured"
@@ -424,6 +478,8 @@ async def execute_plan(
         | None
     ) = None,
     on_progress: Callable[[int, int], None] | None = None,
+    *,
+    context: RunContext | None = None,
 ) -> RunResult:
     """Run Phase 3 (leaf fetching) asynchronously against an existing CrawlPlan.
 
@@ -452,6 +508,10 @@ async def execute_plan(
                      instead, pre-empting a pending fatal plugin exception under
                      the severity-tier convention while preserving it in
                      ``__context__``.
+        context:     Optional run identity for a plan made without one; without
+                     a ``run_id``, one is generated. A plan made with a context
+                     runs under its own identity: omit this or pass the
+                     identical object.
 
     Returns:
         RunResult with counts and any per-leaf error messages.  Phase 1
@@ -469,7 +529,28 @@ async def execute_plan(
                                 or an ``on_progress`` callback, was cancelled.
         BaseException:          Other fatal BaseException subclasses raised
                                 by a leaf task propagate unchanged.
+        ValueError:             ``context`` is not the object the plan was made
+                                with, or ``plan.context`` was changed after
+                                planning. Raised before any leaf is processed.
     """
+    with bind_run(plan.identity_for(context)):
+        return await _execute_plan(
+            plan, plugin, client, config, on_planned_leaf, on_progress
+        )
+
+
+async def _execute_plan(
+    plan: CrawlPlan[AsyncPlannedLeafRefT],
+    plugin: AsyncCrawlPlugin[Any, AsyncPlannedLeafRefT, AsyncLeafRecordT],
+    client: AsyncHttpClientProtocol,
+    config: RunConfig,
+    on_planned_leaf: (
+        AsyncOnPlannedLeafCallback[AsyncLeafRecordT, AsyncPlannedLeafRefT]
+        | None
+    ),
+    on_progress: Callable[[int, int], None] | None,
+) -> RunResult:
+    """Body of ``execute_plan``, run under the caller's binding."""
     if on_progress is not None and (
         inspect.iscoroutinefunction(on_progress)
         or inspect.iscoroutinefunction(type(on_progress).__call__)

@@ -51,6 +51,7 @@ from .plugins import (
     Sink,
     Source,
 )
+from .run import RunContext, RunIdentity, current_run
 from .runner import (
     CrawlPlan,
     OnLeafCallback,
@@ -99,6 +100,10 @@ __all__ = [
     "execute_plan",
     "AsyncOnLeafCallback",
     "AsyncOnPlannedLeafCallback",
+    # Run identity
+    "RunContext",
+    "RunIdentity",
+    "current_run",
     # Sync plugin protocols
     "CrawlPlugin",
     "Source",
