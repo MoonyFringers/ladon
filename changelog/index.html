@@ -557,6 +557,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#deprecated" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -590,7 +601,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#changed" class="md-nav__link">
+  <a href="#changed_1" class="md-nav__link">
     <span class="md-ellipsis">
       
         Changed
@@ -1897,6 +1908,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#deprecated" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1930,7 +1952,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#changed" class="md-nav__link">
+  <a href="#changed_1" class="md-nav__link">
     <span class="md-ellipsis">
       
         Changed
@@ -2182,6 +2204,19 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
 <li><strong><code>rejection_info()</code></strong> — optional duck-typed extension point on
   <code>FetchPredicate</code> implementations for adding predicate-specific diagnostics
   to <code>predicate_rejected</code> decision-event metadata.</li>
+<li><strong>Run identity</strong> (ADR-017, #191) — all eight runner functions accept a
+  keyword-only <code>context=RunContext(...)</code> with <code>run_id</code>, <code>parent_run_id</code>,
+  <code>attempt</code> and <code>labels</code>; a UUIDv4 <code>run_id</code> is generated when none is given.
+  <code>current_run()</code> returns the <code>RunIdentity</code> inside a run, runner log records
+  gain a <code>run_id</code> attribute, and a <code>CrawlPlan</code> made with a context executes
+  under the identity it was planned with. Planning without a context is the
+  exception: it has no identity of its own, leaves <code>current_run()</code> as it was,
+  and the run starts when the plan is executed.</li>
+</ul>
+<h3 id="changed">Changed</h3>
+<ul>
+<li><strong><code>resolve_multi()</code> without <code>run_id</code></strong> uses the current run's ID inside a run,
+  instead of a fresh UUID per call. Outside a run nothing changes.</li>
 </ul>
 <h3 id="deprecated">Deprecated</h3>
 <ul>
@@ -2220,7 +2255,7 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
   breakers admit exactly one probe. Both guards are cancellation-safe and
   remain independent across hosts.</li>
 </ul>
-<h3 id="changed">Changed</h3>
+<h3 id="changed_1">Changed</h3>
 <ul>
 <li><strong>Breaking: planned-crawl callback keyword renamed</strong> —
   <code>execute_plan_sync(..., on_leaf=...)</code> and <code>execute_plan(..., on_leaf=...)</code>
