@@ -43,7 +43,7 @@ class MyPlugin:
 ```
 
 !!! note "CLI constructor requirement"
-    When invoked via `ladon run --plugin`, the CLI constructs your plugin
+    When invoked via `ladon run` or `ladon run-plugin`, the CLI constructs your plugin
     as `plugin_cls(client=client)`.  Make sure your `__init__` accepts
     `client` as a keyword argument.
 
@@ -241,11 +241,14 @@ whole-plugin run.
 ```bash
 ladon run --plugin mypackage.adapters:ShopPlugin \
           --ref https://example-shop.com/categories/electronics
+ladon run-plugin --plugin mypackage.adapters:ShopPlugin
 ```
 
-The CLI uses default `RunConfig` settings (no leaf limit, no `on_leaf`
-callback). For production use write a Python script that usually calls
-`run_plugin()`; use `run_crawl()` when you need explicit per-root dispatch.
+`run-plugin` discovers and runs all roots. Both commands accept
+`--respect-robots-txt`. The CLI uses default `RunConfig` settings (no leaf
+limit, no `on_leaf` callback). For production use write a Python script that
+usually calls `run_plugin()`; use `run_crawl()` when you need explicit per-root
+dispatch.
 
 ## Async plugins
 

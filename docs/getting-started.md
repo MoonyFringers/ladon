@@ -43,14 +43,15 @@ After installation the `ladon` command is available:
 ladon --version
 ladon info
 ladon run --plugin mypackage.adapters:MyPlugin --ref https://example.com
+ladon run-plugin --plugin mypackage.adapters:MyPlugin
 ```
 
-`ladon run` dynamically imports the plugin class and runs a crawl against the
-given reference URL.  Exit codes: 0 = success, 1 = error, 2 = partial
-failures, 3 = data not ready (retry later).  Uses default `HttpClientConfig`
-settings (30 s timeout, no retries, no rate limiting).  For fine-grained
-control, call `run_plugin()` directly from Python; use `run_crawl()` only when
-your application already owns one top-level ref.
+`ladon run` runs one reference URL; `ladon run-plugin` discovers and runs
+all roots. Both accept `--respect-robots-txt` and use default `RunConfig` and
+`HttpClientConfig` settings. Exit codes are 0 for done, 1 for failed or a
+pre-run error, 2 for partial, 3 for failed or empty discovery, 4 for
+cancelled, and 75 for not ready (retry later). Invalid command usage exits 2.
+For fine-grained control, call the runners from Python.
 
 ## Running a complete plugin from Python
 

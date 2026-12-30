@@ -136,6 +136,12 @@ The first matching row applies, to the run and to each root in
 Rejected leaves have no influence on the status, and a quarantined leaf counts
 as a success.
 
+`exit_code_for(status)` maps `done` to 0, `failed` to 1, `partial` to 2,
+`discovery_failed` and `discovery_empty` to 3, `cancelled` to 4, and
+`not_ready` to 75 (EX_TEMPFAIL). Both CLI run commands use this mapping.
+The CLI does not catch Ctrl-C: the interpreter's own exit applies, which is 130
+in a shell, not 4.
+
 ### What stops a run
 
 **Not ready.** `ExpansionNotReadyError` from an expander or the sink stops its

@@ -25,10 +25,12 @@ def test_changelog_documents_cli_partial_failure_exit_code() -> None:
 
     normalized_changelog = _normalize_whitespace(changelog)
     assert (
-        _normalize_whitespace("CLI now exits with code 2")
+        _normalize_whitespace("CLI exits with code 2 for a partial run")
         in normalized_changelog
     )
     assert (
-        _normalize_whitespace("ordinary `Sink.consume()` exception")
+        _normalize_whitespace(
+            "code 1 if every attempted leaf fails and no root was not ready"
+        )
         in normalized_changelog
     )

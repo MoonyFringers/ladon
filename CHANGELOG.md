@@ -29,6 +29,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   discovered root.
 - **`CrawlPlan.top_ref` and `CrawlPlan.expanded`** — the planned ref and the
   number of leaves found before filtering.
+- **`exit_code_for()`** (ADR-017, #195) — maps a `RunStatus` to the exit code of
+  the CLI.
+- **`ladon run-plugin`** (ADR-017, #195) — discovers and runs all roots of a
+  plugin from the command line.
 - **Generic SES protocol types** — `Ref[RawT]`,
   `Expansion[RecordT, ChildRawT]`, `Source`, `Expander`, `Sink`,
   `CrawlPlugin`, and `CrawlPlan` now preserve concrete adapter types under
@@ -102,9 +106,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   that happened first propagates, instead of the first in source order. It also
   wins over an `ExpansionNotReadyError`. Cancellation and other non-`Exception`
   errors still come first.
+- **CLI exit codes** (ADR-017, #195) — a run that is not ready exits 75 instead
+  of 3, and a run whose every attempted leaf failed, with no root not ready,
+  exits 1 instead of 2. Exit 3 now means a failed or empty discovery.
 
 ### Changed
 
+- **`ladon run` output** now starts with a `status` line.
 - **`resolve_multi()` without `run_id`** uses the current run's ID inside a run,
   instead of a fresh UUID per call. Outside a run nothing changes.
 - **`RunRecord.status`** accepts every `RunStatus` value besides `"running"`.
@@ -144,9 +152,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   unexpected non-fatal `Sink.consume()` exception and continue with remaining
   leaves instead of aborting and losing the partial result. Async crawls now
   propagate leaf cancellation instead of silently counting it as a failure.
-  Consequently, the CLI now exits with code 2 for an ordinary
-  `Sink.consume()` exception recorded as a partial leaf failure; exit code 1
-  remains reserved for exceptions the runner does not isolate.
+  The CLI exits with code 2 for a partial run and code 1 if every attempted
+  leaf fails and no root was not ready, or a fatal error ends the run.
 - **Circuit-breaker HTTP 5xx accounting** — returned 5xx responses now count
   as origin-health failures without changing their `Ok(...)` result contract;
   non-retryable 4xx responses remain successful breaker outcomes.
