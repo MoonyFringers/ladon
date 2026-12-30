@@ -65,6 +65,17 @@ without parsing logs or messages.
 The older `errors` field has the same failures as strings. Reading it is
 deprecated.
 
+## Discovery outcomes: nothing to do, or something wrong
+
+Zero refs can mean that there is nothing to crawl today, or that the source
+stopped finding what is there. Only the source can tell, so it says the former
+by returning `EmptyDiscovery(reason)`. A whole-plugin run records the
+difference in `PluginRunResult.run_record.status`: `done` for an intentional
+empty result, `discovery_empty` for an unexplained one, and `discovery_failed`
+when `discover()` or its iterable raised. A failed discovery runs no root, even
+if some refs were already read, so a truncated listing is not mistaken for a
+complete one.
+
 ## Plugin errors: typed recovery signals
 
 Expansion exceptions retain typed recovery meanings because a failed branch

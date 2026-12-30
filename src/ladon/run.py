@@ -13,13 +13,17 @@ from collections.abc import Iterator, Mapping
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Literal, cast
 
 __all__ = [
     "CrawlFailure",
+    "EmptyDiscovery",
     "InputDataError",
     "RunContext",
     "RunIdentity",
+    "RunSnapshot",
+    "RunStatus",
     "current_run",
 ]
 
@@ -233,6 +237,76 @@ class CrawlFailure:
     # Not compared: runs with the same outcome must compare equal.
     ts: datetime = field(compare=False)
     branch_isolated: bool = False
+
+
+@dataclass(frozen=True)
+class EmptyDiscovery:
+    """Returned by ``discover()`` when there is intentionally nothing to crawl.
+
+    Without it, discovering zero refs is reported as
+    :attr:`RunStatus.DISCOVERY_EMPTY`. ``reason`` says why there is nothing.
+    """
+
+    reason: str
+
+
+class RunStatus(StrEnum):
+    """How a run ended.
+
+    ``CANCELLED`` and ``NOT_READY`` are not reported by any runner yet.
+    """
+
+    DONE = "done"
+    FAILED = "failed"
+    PARTIAL = "partial"
+    DISCOVERY_FAILED = "discovery_failed"
+    DISCOVERY_EMPTY = "discovery_empty"
+    CANCELLED = "cancelled"
+    NOT_READY = "not_ready"
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunSnapshot:
+    """Terminal record of a run, as found in ``PluginRunResult.run_record``.
+
+    The refs in ``failures`` and ``top_ref`` are the adapter's own objects, not
+    copies.
+
+    Attributes:
+        run_id, run_id_generated, parent_run_id, attempt, labels: As in
+            :class:`RunIdentity`.
+        plugin_name: The plugin's ``name``.
+        adapter_version: The plugin's optional ``version`` attribute.
+        ladon_version: Version of Ladon.
+        top_ref: The single root ref; ``None`` for a plugin run.
+        started_at: When the run started, in UTC.
+        discovered: Refs yielded by discovery, including any discarded
+            because discovery failed afterwards.
+        roots_started: Roots that were run.
+        failures: The discovery failure, or each root's failures in root
+            order.
+        status: How the run ended.
+        finished_at: When the run finished, in UTC.
+    """
+
+    run_id: str
+    run_id_generated: bool
+    parent_run_id: str | None
+    attempt: int
+    labels: Mapping[str, str] = field(hash=False)
+    plugin_name: str
+    adapter_version: str | None
+    ladon_version: str
+    top_ref: object | None = field(hash=False)
+    started_at: datetime
+    discovered: int
+    roots_started: int
+    failures: tuple[CrawlFailure, ...]
+    status: RunStatus
+    finished_at: datetime
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "labels", _Labels(self.labels))
 
 
 def _is_retryable(exc: BaseException) -> bool:

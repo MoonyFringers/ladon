@@ -53,9 +53,12 @@ from .plugins import (
 )
 from .run import (
     CrawlFailure,
+    EmptyDiscovery,
     InputDataError,
     RunContext,
     RunIdentity,
+    RunSnapshot,
+    RunStatus,
     current_run,
 )
 from .runner import (
@@ -110,6 +113,10 @@ __all__ = [
     "RunContext",
     "RunIdentity",
     "current_run",
+    # Run record and discovery
+    "RunSnapshot",
+    "RunStatus",
+    "EmptyDiscovery",
     # Run failures
     "CrawlFailure",
     "InputDataError",

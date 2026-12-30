@@ -41,6 +41,8 @@ from ladon import (
     RunConfig,
     RunContext,
     RunResult,
+    RunSnapshot,
+    RunStatus,
     TransientNetworkError,
     async_run_crawl,
     async_run_plugin,
@@ -690,9 +692,28 @@ class _Redeclared(RunResult):
 
 
 _RESULT = RunResult("top", 1, 1, 0, ("text",), failures=(_BRANCH,))
+_RECORD = RunSnapshot(
+    run_id="run",
+    run_id_generated=False,
+    parent_run_id=None,
+    attempt=1,
+    labels={},
+    plugin_name="plugin",
+    adapter_version=None,
+    ladon_version="0",
+    top_ref=None,
+    started_at=_TS,
+    discovered=1,
+    roots_started=1,
+    failures=(_BRANCH,),
+    status=RunStatus.PARTIAL,
+    finished_at=_TS,
+)
 _HOLDERS: list[Any] = [
     _RESULT,
-    PluginRunResult(("top",), (_RESULT,), 1, 1, 0, ("text",)),
+    PluginRunResult(
+        ("top",), (_RESULT,), 1, 1, 0, ("text",), run_record=_RECORD
+    ),
     _plan(("text",), (_BRANCH,)),
     _WithRequiredField("top", 1, 1, 0, ("text",), 5, failures=(_BRANCH,)),
     _Redeclared("top", 1, 1, 0, ("text",), 5, failures=(_BRANCH,)),

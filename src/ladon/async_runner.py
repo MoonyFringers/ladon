@@ -61,9 +61,11 @@ from ladon.run import (
 from ladon.runner import (
     FATAL_PLUGIN_ERRORS,
     CrawlPlan,
+    PluginRun,
     PluginRunResult,
     RunConfig,
     RunResult,
+    check_expanders,
     log_leaf_exception,
 )
 
@@ -163,10 +165,7 @@ async def _async_run_crawl(
     on_leaf: AsyncOnLeafCallback[AsyncLeafRecordT, object] | None,
 ) -> RunResult:
     """Body of ``async_run_crawl``, run under the caller's binding."""
-    if not plugin.expanders:
-        raise ValueError(
-            f"AsyncCrawlPlugin '{plugin.name}' has no expanders configured"
-        )
+    check_expanders("AsyncCrawlPlugin", plugin.name, plugin.expanders)
 
     logger.info(
         "async_run_crawl started",
@@ -383,10 +382,21 @@ async def async_run_plugin(
     given by ``context``, or a generated one, readable inside the run through
     :func:`~ladon.run.current_run`.
 
-    Discovery and globally-fatal per-root errors propagate unchanged rather
-    than being converted into a partial aggregate. Earlier roots may already
-    have invoked ``on_leaf`` when a later root aborts, so callbacks must be
-    idempotent if the caller retries the plugin.
+    Discovery is the awaited call and the reading of the whole iterable. If
+    either raises an ``Exception``, no root is run: the refs read so far are
+    dropped and the result's ``run_record`` has status ``discovery_failed``
+    and one failure with ``stage="discover"``. Zero refs give
+    ``discovery_empty``, unless ``discover()`` returned
+    :class:`~ladon.run.EmptyDiscovery`.
+
+    Globally-fatal per-root errors propagate unchanged rather than being
+    converted into a partial aggregate. Earlier roots may already have invoked
+    ``on_leaf`` when a later root aborts, so callbacks must be idempotent if
+    the caller retries the plugin.
+
+    Returns:
+        A PluginRunResult containing source-order per-root outcomes, totals and
+        the ``run_record``.
 
     Raises:
         ExpansionNotReadyError: Propagates unchanged from a per-root
@@ -398,18 +408,27 @@ async def async_run_plugin(
             ``Raises:`` contract.
         AssetDownloadError: A Sink or Expander raised this explicitly fatal
             plugin error while processing a discovered root.
-        BaseException: Cancellation and other fatal errors from a per-root
-            :func:`async_run_crawl` invocation propagate unchanged.
+        BaseException: Cancellation and other fatal errors from discovery or a
+            per-root :func:`async_run_crawl` invocation propagate unchanged.
+        ValueError: Plugin has no expanders configured; discovery is not run.
     """
 
-    with bind_run(make_identity(context)):
-        top_refs = tuple(await plugin.source.discover(client))
+    check_expanders("AsyncCrawlPlugin", plugin.name, plugin.expanders)
+    identity = make_identity(context)
+    with bind_run(identity):
+        run = PluginRun(plugin, identity)
+        try:
+            run.read(await plugin.source.discover(client))
+        except Exception as exc:
+            run.discovery_raised(exc)
+        else:
+            run.log_empty()
         results: list[RunResult] = []
-        for top_ref in top_refs:
+        for top_ref in run.top_refs:
             results.append(
                 await _async_run_crawl(top_ref, plugin, client, config, on_leaf)
             )
-    return PluginRunResult.from_runs(top_refs, tuple(results))
+        return run.finish(tuple(results))
 
 
 async def plan_crawl(

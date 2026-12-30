@@ -189,22 +189,6 @@ def test_aggregates_leaf_errors_with_root_index() -> None:
     assert result.results[1].errors == ("ref[1] consume failed: unavailable",)
 
 
-def test_discovery_errors_propagate() -> None:
-    class _FailingSource(_Source):
-        def discover(self, client: SyncHttpClientProtocol) -> Sequence[Ref]:
-            raise RuntimeError("discovery failed")
-
-    plugin = _Plugin(_refs())
-    plugin.source = _FailingSource(())
-
-    with pytest.raises(RuntimeError, match="discovery failed"):
-        run_plugin(
-            cast(CrawlPlugin, plugin),
-            cast(SyncHttpClientProtocol, None),
-            RunConfig(),
-        )
-
-
 def test_globally_fatal_root_errors_propagate() -> None:
     plugin = _Plugin(
         _refs(), expander=_Expander(ExpansionNotReadyError("later"))

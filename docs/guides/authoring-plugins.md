@@ -47,6 +47,32 @@ class MyPlugin:
     as `plugin_cls(client=client)`.  Make sure your `__init__` accepts
     `client` as a keyword argument.
 
+### Source
+
+A `Source` returns the top-level refs, as a list or any other iterable. A
+generator works too; `run_plugin()` reads it to the end before the first root.
+
+```python
+from collections.abc import Iterable
+
+from ladon import EmptyDiscovery, Ref, SyncHttpClientProtocol
+
+class MySource:
+    def discover(
+        self, client: SyncHttpClientProtocol
+    ) -> Iterable[Ref] | EmptyDiscovery:
+        sales = fetch_open_sales(client)
+        if sales.closed_for_season:
+            return EmptyDiscovery("closed for the season")
+        return [Ref(url) for url in sales.urls]
+```
+
+Return `EmptyDiscovery` only when you know there is nothing to crawl. Zero refs
+without it are reported as `discovery_empty`, so that a changed listing page
+does not pass for a clean run. Raise when discovery fails: `run_plugin()`
+reports `discovery_failed` in the result's `run_record`. See
+[Discovery outcomes](../api/runner.md#discovery-outcomes).
+
 ### Expander
 
 An `Expander` turns one ref into an `Expansion` — the current node's record
@@ -165,6 +191,8 @@ client.close()
 returned root in source order. Its `PluginRunResult.results` preserves each
 root's `RunResult`; `leaf_limit` applies per root. Use `run_crawl(top_ref, ...)`
 when your application deliberately owns discovery or has one known root.
+Check `result.run_record.status` to see how the run ended: a discovery error is
+returned, not raised.
 If a later root raises a globally fatal error, earlier roots may already have
 called `on_leaf`; make persistence callbacks idempotent before retrying a
 whole-plugin run.

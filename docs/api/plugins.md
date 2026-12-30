@@ -14,6 +14,13 @@ Use `run_plugin()` for the normal whole-plugin path: it calls
 order, and returns a `PluginRunResult`. The aggregate exposes total leaf
 counts and retains a `RunResult` per root in `results`, each with its own
 `failures`.
+
+`discover()` returns an iterable of refs, or
+[`EmptyDiscovery`](runner.md#emptydiscovery) when there is intentionally
+nothing to crawl. The result's `run_record` tells a failed or unexplained empty
+discovery apart from a clean run; see
+[Discovery outcomes](runner.md#discovery-outcomes).
+
 `RunConfig.leaf_limit` applies separately to every discovered root. If a
 later root raises a globally fatal error, earlier roots may already have run
 their `on_leaf` callback; make that callback idempotent when retrying a whole

@@ -32,9 +32,10 @@ from __future__ import annotations
 import logging
 import sys
 import warnings
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import Any, Callable, Generic, cast
+from typing import Any, Callable, Generic, Protocol, cast
 
 from typing_extensions import TypeVar
 
@@ -50,9 +51,12 @@ from ladon.plugins.protocol import CrawlPlugin
 from ladon.run import (
     BoundRun,
     CrawlFailure,
+    EmptyDiscovery,
     InputDataError,
     RunContext,
     RunIdentity,
+    RunSnapshot,
+    RunStatus,
     bind_run,
     make_failure,
     make_identity,
@@ -133,7 +137,7 @@ class _DeprecatedErrors:
         ):
             warnings.warn(
                 "the 'errors' field is deprecated; read 'failures' instead "
-                "(on a PluginRunResult, those of each entry in 'results')",
+                "(on a PluginRunResult, 'run_record.failures')",
                 DeprecationWarning,
                 stacklevel=2,
             )
@@ -365,16 +369,20 @@ class PluginRunResult:
     ``top_refs`` and ``results`` have the same order and length: result ``i``
     is the outcome for discovered ref ``i``. Failures are on each result, in
     ``RunResult.failures``. ``errors`` flattens the per-root error strings with
-    their stable source-order index. Reading it is deprecated.
+    their stable source-order index, or holds ``"discovery failed: ..."``.
+    Reading it is deprecated.
+
+    ``run_record`` says how the run ended. It is ignored by ``==`` and
+    ``hash()``.
 
     ``RunConfig.leaf_limit`` applies independently to each top-level run,
     because :func:`run_plugin` processes each discovered ref as
-    :func:`run_crawl` would. A discovery failure or an exception that is
-    globally fatal for a root keeps the existing runner semantics and
-    propagates instead of returning a partial aggregate. Earlier roots may
-    already have invoked ``on_leaf`` when a later root aborts, so callbacks
-    passed to :func:`run_plugin` must be idempotent if the caller retries the
-    plugin.
+    :func:`run_crawl` would. An exception that is globally fatal for a root
+    propagates instead of returning a partial aggregate. A discovery failure
+    returns an aggregate without roots, described by ``run_record``. Earlier
+    roots may already have invoked ``on_leaf`` when a later root aborts, so
+    callbacks passed to :func:`run_plugin` must be idempotent if the caller
+    retries the plugin.
     """
 
     top_refs: tuple[object, ...]
@@ -383,10 +391,16 @@ class PluginRunResult:
     leaves_persisted: int
     leaves_failed: int
     errors: tuple[str, ...]
+    # Not compared: runs with the same outcome must compare equal.
+    run_record: RunSnapshot = field(compare=False, kw_only=True)
 
     @classmethod
     def from_runs(
-        cls, top_refs: tuple[object, ...], results: tuple[RunResult, ...]
+        cls,
+        top_refs: tuple[object, ...],
+        results: tuple[RunResult, ...],
+        *,
+        run_record: RunSnapshot,
     ) -> PluginRunResult:
         """Build a stable aggregate from source-order per-root outcomes."""
 
@@ -397,10 +411,16 @@ class PluginRunResult:
             leaves_persisted=sum(result.leaves_persisted for result in results),
             leaves_failed=sum(result.leaves_failed for result in results),
             errors=tuple(
+                f"discovery failed: {failure.message}"
+                for failure in run_record.failures
+                if failure.stage == "discover"
+            )
+            + tuple(
                 f"top_ref[{index}]: {error}"
                 for index, result in enumerate(results)
                 for error in read_errors(result)
             ),
+            run_record=run_record,
         )
 
 
@@ -411,6 +431,129 @@ def _deprecate_errors(*classes: type) -> None:
 
 
 _deprecate_errors(CrawlPlan, RunResult, PluginRunResult)
+
+
+def check_expanders(kind: str, name: str, expanders: Sequence[object]) -> None:
+    """Internal: raise ``ValueError`` for a plugin without expanders."""
+    if not expanders:
+        raise ValueError(f"{kind} '{name}' has no expanders configured")
+
+
+def _run_status(results: Sequence[RunResult]) -> RunStatus:
+    """Status of a run whose roots all returned."""
+    attempted = sum(r.leaves_consumed + r.leaves_failed for r in results)
+    if attempted > 0 and not any(r.leaves_persisted for r in results):
+        return RunStatus.FAILED
+    if any(r.failures for r in results):
+        return RunStatus.PARTIAL
+    return RunStatus.DONE
+
+
+class _Named(Protocol):
+    """What a sync and an async plugin share that ``PluginRun`` reads."""
+
+    @property
+    def name(self) -> str: ...
+
+
+class PluginRun:
+    """Internal: what a plugin run knows from its start to its record."""
+
+    def __init__(self, plugin: _Named, identity: RunIdentity):
+        self.identity = identity
+        # First: a plugin's ``name`` and ``version`` may be slow properties.
+        self.started_at = datetime.now(UTC)
+        self.name = plugin.name
+        # Optional metadata: a version that cannot be read must not stop a run.
+        try:
+            version = getattr(plugin, "version", None)
+            self.version = None if version is None else str(version)
+        except Exception:
+            self.version = None
+        self.refs: list[object] = []
+        self.intentional_empty: EmptyDiscovery | None = None
+        self.unexplained_empty = False
+        self.failure: CrawlFailure | None = None
+
+    def read(self, found: Iterable[object] | EmptyDiscovery) -> None:
+        """Read what ``discover()`` returned, inside the caller's ``try``."""
+        if isinstance(found, EmptyDiscovery):
+            self.intentional_empty = found
+            return
+        # One by one, so that the refs read before an error are counted.
+        for ref in found:
+            self.refs.append(ref)
+
+    def log_empty(self) -> None:
+        """Log an empty discovery, outside the caller's ``try``.
+
+        An error from the application's logging setup is not a failed
+        discovery.
+        """
+        if self.intentional_empty is not None:
+            reason = self.intentional_empty.reason
+            logger.info(
+                "discovery is intentionally empty — %s",
+                reason,
+                extra={"plugin": self.name, "reason": reason},
+            )
+        elif not self.refs:
+            self.unexplained_empty = True
+            logger.warning(
+                "discovery returned no refs and no EmptyDiscovery",
+                extra={"plugin": self.name},
+            )
+
+    def discovery_raised(self, exc: Exception) -> None:
+        self.failure = make_failure("discover", exc, ref=None, parent_ref=None)
+        logger.error(
+            "discovery failed — error=%s",
+            exc,
+            extra={
+                "plugin": self.name,
+                "error": str(exc),
+                "error_type": type(exc).__name__,
+            },
+        )
+
+    @property
+    def top_refs(self) -> tuple[object, ...]:
+        return () if self.failure else tuple(self.refs)
+
+    def finish(self, results: tuple[RunResult, ...]) -> PluginRunResult:
+        # Here because of the import cycle.
+        from ladon import __version__
+
+        if self.failure is not None:
+            status = RunStatus.DISCOVERY_FAILED
+            failures: tuple[CrawlFailure, ...] = (self.failure,)
+        else:
+            status = (
+                RunStatus.DISCOVERY_EMPTY
+                if self.unexplained_empty
+                else _run_status(results)
+            )
+            failures = tuple(f for r in results for f in r.failures)
+        record = RunSnapshot(
+            run_id=self.identity.run_id,
+            run_id_generated=self.identity.run_id_generated,
+            parent_run_id=self.identity.parent_run_id,
+            attempt=self.identity.attempt,
+            labels=self.identity.labels,
+            plugin_name=self.name,
+            adapter_version=self.version,
+            ladon_version=__version__,
+            top_ref=None,
+            started_at=self.started_at,
+            discovered=len(self.refs),
+            roots_started=len(results),
+            failures=failures,
+            status=status,
+            finished_at=datetime.now(UTC),
+        )
+        return PluginRunResult.from_runs(
+            self.top_refs, results, run_record=record
+        )
 
 
 def run_crawl(
@@ -469,10 +612,7 @@ def _run_crawl(
     on_leaf: OnLeafCallback[LeafRecordT, object] | None,
 ) -> RunResult:
     """Body of ``run_crawl``, run under the caller's binding."""
-    if not plugin.expanders:
-        raise ValueError(
-            f"CrawlPlugin '{plugin.name}' has no expanders configured"
-        )
+    check_expanders("CrawlPlugin", plugin.name, plugin.expanders)
 
     logger.info(
         "run_crawl started",
@@ -655,6 +795,12 @@ def run_plugin(
     refs in source order, each as :func:`run_crawl` would. The whole call is
     one run: discovery and every root share one identity.
 
+    Discovery is the call and the reading of the whole iterable. If either
+    raises an ``Exception``, no root is run: the refs read so far are dropped
+    and the result's ``run_record`` has status ``discovery_failed`` and one
+    failure with ``stage="discover"``. Zero refs give ``discovery_empty``,
+    unless ``discover()`` returned :class:`~ladon.run.EmptyDiscovery`.
+
     Processing roots sequentially deliberately avoids introducing a second,
     undocumented concurrency layer. Use :func:`async_run_plugin` for async
     adapters; it preserves this root ordering while each root's leaves retain
@@ -671,7 +817,8 @@ def run_plugin(
             :func:`~ladon.run.current_run`.
 
     Returns:
-        A PluginRunResult containing source-order per-root outcomes and totals.
+        A PluginRunResult containing source-order per-root outcomes, totals and
+        the ``run_record``.
 
     Raises:
         ExpansionNotReadyError: Propagates unchanged from a per-root
@@ -686,19 +833,27 @@ def run_plugin(
             idempotent when the caller retries the whole plugin.
         AssetDownloadError: A Sink or Expander raised this explicitly fatal
             plugin error while processing a discovered root.
-        Exception: Propagates ordinary exceptions from ``source.discover`` and
-            :func:`run_crawl`.
-        BaseException: KeyboardInterrupt and other fatal errors from a per-root
-            :func:`run_crawl` invocation propagate unchanged.
+        Exception: Propagates ordinary exceptions from :func:`run_crawl`.
+        BaseException: KeyboardInterrupt and other fatal errors from discovery
+            or a per-root :func:`run_crawl` invocation propagate unchanged.
+        ValueError: Plugin has no expanders configured; discovery is not run.
     """
 
-    with bind_run(make_identity(context)):
-        top_refs = tuple(plugin.source.discover(client))
+    check_expanders("CrawlPlugin", plugin.name, plugin.expanders)
+    identity = make_identity(context)
+    with bind_run(identity):
+        run = PluginRun(plugin, identity)
+        try:
+            run.read(plugin.source.discover(client))
+        except Exception as exc:
+            run.discovery_raised(exc)
+        else:
+            run.log_empty()
         results = tuple(
             _run_crawl(top_ref, plugin, client, config, on_leaf)
-            for top_ref in top_refs
+            for top_ref in run.top_refs
         )
-    return PluginRunResult.from_runs(top_refs, results)
+        return run.finish(results)
 
 
 def plan_crawl_sync(

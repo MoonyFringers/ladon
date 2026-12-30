@@ -21,12 +21,13 @@ all three.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import runtime_checkable
 
 from typing_extensions import Any, Protocol, TypeVar
 
 from ..networking.protocols import AsyncHttpClientProtocol
+from ..run import EmptyDiscovery
 from .models import Expansion
 
 AsyncSourceRefT_co = TypeVar(
@@ -64,8 +65,14 @@ class AsyncSource(Protocol[AsyncSourceRefT_co]):
 
     async def discover(
         self, client: AsyncHttpClientProtocol
-    ) -> Sequence[AsyncSourceRefT_co]:
-        """Return all discoverable top-level references."""
+    ) -> Iterable[AsyncSourceRefT_co] | EmptyDiscovery:
+        """Return all discoverable top-level references.
+
+        When there is intentionally nothing to crawl, return
+        :class:`~ladon.run.EmptyDiscovery` with the reason: zero refs without
+        it are reported as a problem. The awaited result may be a lazy
+        synchronous iterable such as a generator, but not an async iterable.
+        """
         ...
 
 
