@@ -1842,19 +1842,21 @@ install from the repo root: <code>pip install -e .</code></p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>ladon<span class="w"> </span>--version
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>ladon<span class="w"> </span>info
 <a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>ladon<span class="w"> </span>run<span class="w"> </span>--plugin<span class="w"> </span>mypackage.adapters:MyPlugin<span class="w"> </span>--ref<span class="w"> </span>https://example.com
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>ladon<span class="w"> </span>run-plugin<span class="w"> </span>--plugin<span class="w"> </span>mypackage.adapters:MyPlugin
 </code></pre></div>
-<p><code>ladon run</code> dynamically imports the plugin class and runs a crawl against the
-given reference URL.  Exit codes: 0 = success, 1 = error, 2 = partial
-failures, 3 = data not ready (retry later).  Uses default <code>HttpClientConfig</code>
-settings (30 s timeout, no retries, no rate limiting).  For fine-grained
-control, call <code>run_plugin()</code> directly from Python; use <code>run_crawl()</code> only when
-your application already owns one top-level ref.</p>
+<p><code>ladon run</code> runs one reference URL; <code>ladon run-plugin</code> discovers and runs
+all roots. Both accept <code>--respect-robots-txt</code> and use default <code>RunConfig</code> and
+<code>HttpClientConfig</code> settings. Exit codes are 0 for done, 1 for failed or a
+pre-run error, 2 for partial, 3 for failed or empty discovery, 4 for
+cancelled, and 75 for not ready (retry later). Invalid command usage exits 2.
+For fine-grained control, call the runners from Python.</p>
 <h2 id="running-a-complete-plugin-from-python">Running a complete plugin from Python</h2>
 <p><code>run_plugin()</code> is the normal library entry point. It calls the plugin's
 <code>Source.discover()</code> once and returns aggregate counts plus one <code>RunResult</code> per
-discovered root. <code>RunConfig(leaf_limit=...)</code> applies to each root. If a later
-root raises a globally fatal error, earlier roots may already have persisted
-records through <code>on_leaf</code>, so make that callback idempotent before retrying.</p>
+root that returned; a root that was not ready appears only in <code>roots</code>.
+<code>RunConfig(leaf_limit=...)</code> applies to each root. If a later root raises a fatal
+error, earlier roots may already have persisted records through <code>on_leaf</code>, so
+make that callback idempotent before retrying.</p>
 <p>See <a href="../guides/authoring-plugins/">Authoring Plugins</a> for a complete sync and
 async example.</p>
 <h2 id="configuration-reference">Configuration reference</h2>

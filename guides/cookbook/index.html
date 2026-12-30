@@ -2044,10 +2044,10 @@ a new ref with its <code>raw</code> mapping in the expander.</p>
 the expander already fetched. The Hacker News adapter uses the same technique
 to carry <code>story_id</code> from <code>HNExpander</code> to <code>HNSink</code>.</p>
 <h2 id="resume-a-not-ready-or-partial-crawl">Resume a not-ready or partial crawl</h2>
-<p>Catch runner-level expansion errors at the scheduling boundary. An
-<code>ExpansionNotReadyError</code> from an expander or the sink propagates: do not retry
-it in the same run. Raised by an <code>on_leaf</code> callback, it is an ordinary callback
-failure; raised by <code>discover()</code>, it is a discovery failure.
+<p>Catch runner-level expansion errors at the scheduling boundary. <code>run_crawl()</code>
+raises <code>ExpansionNotReadyError</code> when its root is not ready: do not retry it in
+the same run. <code>run_plugin()</code> does not raise it. It continues with the next root
+and reports the one that stopped in <code>PluginRunResult.roots</code>.
 A <code>PartialExpansionError</code> also propagates when the <em>first</em> expander raises it;
 at later levels the runner skips only that branch and adds a failure with
 <code>branch_isolated=True</code> to <code>RunResult.failures</code>.</p>
@@ -2184,7 +2184,7 @@ at later levels the runner skips only that branch and adds a failure with
 <a id="__codelineno-3-131" name="__codelineno-3-131" href="#__codelineno-3-131"></a>        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"retry after the listing is complete: </span><span class="si">{</span><span class="n">exc</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 <a id="__codelineno-3-132" name="__codelineno-3-132" href="#__codelineno-3-132"></a>        <span class="k">return</span> <span class="kc">None</span>
 <a id="__codelineno-3-133" name="__codelineno-3-133" href="#__codelineno-3-133"></a>
-<a id="__codelineno-3-134" name="__codelineno-3-134" href="#__codelineno-3-134"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"persisted </span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">leaves_persisted</span><span class="si">}</span><span class="s2"> item(s)"</span><span class="p">)</span>
+<a id="__codelineno-3-134" name="__codelineno-3-134" href="#__codelineno-3-134"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"persisted </span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">committed</span><span class="si">}</span><span class="s2"> item(s)"</span><span class="p">)</span>
 <a id="__codelineno-3-135" name="__codelineno-3-135" href="#__codelineno-3-135"></a>    <span class="k">for</span> <span class="n">failure</span> <span class="ow">in</span> <span class="n">result</span><span class="o">.</span><span class="n">failures</span><span class="p">:</span>
 <a id="__codelineno-3-136" name="__codelineno-3-136" href="#__codelineno-3-136"></a>        <span class="k">if</span> <span class="n">failure</span><span class="o">.</span><span class="n">branch_isolated</span><span class="p">:</span>
 <a id="__codelineno-3-137" name="__codelineno-3-137" href="#__codelineno-3-137"></a>            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"partial branch </span><span class="si">{</span><span class="n">failure</span><span class="o">.</span><span class="n">ref</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">failure</span><span class="o">.</span><span class="n">message</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
@@ -2219,7 +2219,8 @@ other non-fatal exceptions from <code>Sink.consume()</code> in <code>result.fail
 <code>leaves_failed</code>, and continues with other leaves. A failure with
 <code>retryable=True</code> may succeed in a later run. Make persistence idempotent
 so a scheduled retry can safely revisit successful leaves too. Cancellation
-and explicitly fatal <code>AssetDownloadError</code> still propagate.</p>
+and explicitly fatal <code>AssetDownloadError</code> still propagate, with the run's
+record in their <code>run_record</code> attribute.</p>
 <h2 id="async-leaf-processing-for-high-throughput">Async leaf processing for high throughput</h2>
 <p>Implement the async protocols (<code>async def expand</code> and <code>async def consume</code>) and
 pass an <code>AsyncHttpClientProtocol</code> implementation. Expanders are awaited in

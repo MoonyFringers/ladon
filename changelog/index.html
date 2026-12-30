@@ -2212,6 +2212,23 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
   <code>PluginRunResult.run_record</code> is a <code>RunSnapshot</code> with the run identity, plugin
   and Ladon versions, times, discovery and root counts, failures and a
   <code>RunStatus</code>. A discovery error is a <code>CrawlFailure</code> with <code>stage="discover"</code>.</li>
+<li><strong>Leaf accounting</strong> (ADR-017, #194) — <code>RunSnapshot</code> counts roots and gives
+  every selected leaf exactly one outcome: <code>committed</code>, <code>failed</code>,
+  <code>callback_failed</code>, <code>rejected</code>, <code>quarantined</code>, <code>deferred</code> or <code>skipped</code>. All
+  runners set it, also as <code>RunResult.run_record</code>. An exception that ends a run
+  carries it in the attribute <code>run_record</code>, <code>KeyboardInterrupt</code> and cancellation
+  included.</li>
+<li><strong><code>LeafRejected</code> and <code>Quarantined</code></strong> — a sink raises <code>LeafRejected(reason)</code> for
+  a leaf that is not wanted, which is no failure, and returns
+  <code>Quarantined(record, reason)</code> to keep a doubtful record from the callback.</li>
+<li><strong><code>PluginRunResult.roots</code></strong> — one <code>RootOutcome</code> with a <code>RootStatus</code> for every
+  discovered root.</li>
+<li><strong><code>CrawlPlan.top_ref</code> and <code>CrawlPlan.expanded</code></strong> — the planned ref and the
+  number of leaves found before filtering.</li>
+<li><strong><code>exit_code_for()</code></strong> (ADR-017, #195) — maps a <code>RunStatus</code> to the exit code of
+  the CLI.</li>
+<li><strong><code>ladon run-plugin</code></strong> (ADR-017, #195) — discovers and runs all roots of a
+  plugin from the command line.</li>
 <li><strong>Generic SES protocol types</strong> — <code>Ref[RawT]</code>,
   <code>Expansion[RecordT, ChildRawT]</code>, <code>Source</code>, <code>Expander</code>, <code>Sink</code>,
   <code>CrawlPlugin</code>, and <code>CrawlPlan</code> now preserve concrete adapter types under
@@ -2242,7 +2259,8 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
 <li><strong>Structured failures</strong> (ADR-017, #193) — <code>RunResult.failures</code> and
   <code>CrawlPlan.failures</code> hold one <code>CrawlFailure</code> per skipped branch, failed leaf
   or failed callback, with its stage, refs, exception, category, <code>retryable</code>
-  flag and UTC time. Fatal errors still propagate and are not recorded.
+  flag and UTC time. Fatal errors still propagate; they are recorded in
+  <code>run_record.failures</code>.
   <code>execute_plan*()</code> raises <code>ValueError</code> for a plan holding anything but isolated
   expansion failures.</li>
 <li><strong><code>InputDataError</code></strong> — raise it from a sink when the source's data is at
@@ -2265,16 +2283,41 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
 <li><strong><code>Source.discover()</code> and <code>AsyncSource.discover()</code></strong> return
   <code>Iterable[RefT] | EmptyDiscovery</code> instead of <code>Sequence[RefT]</code>. Code that
   calls them through the protocol must handle the marker.</li>
-<li><strong><code>PluginRunResult.run_record</code></strong> is a required keyword-only argument of the
-  constructor and of <code>from_runs()</code>.</li>
+<li><strong>Constructors of the results</strong> — <code>run_record</code> is a required keyword-only
+  argument of <code>RunResult</code>, <code>PluginRunResult</code> and <code>PluginRunResult.from_runs()</code>,
+  and <code>roots</code> of the latter two. The field <code>leaves_persisted</code> is now called
+  <code>committed</code>, in the same position. The new fields of <code>RunSnapshot</code> are
+  required too.</li>
+<li><strong>A root that is not ready no longer aborts a plugin run</strong> — <code>run_plugin()</code>
+  and <code>async_run_plugin()</code> continue with the next root instead of raising
+  <code>ExpansionNotReadyError</code>. The root is reported in <code>roots</code> and <code>run_record</code>, but
+  not in <code>top_refs</code> and <code>results</code>. <code>run_crawl()</code>, planning and plan execution
+  still raise.</li>
+<li><strong><code>Sink.consume()</code> and <code>AsyncSink.consume()</code></strong> return
+  <code>RecordT | Quarantined[RecordT]</code>. Existing sinks still conform. Code that calls
+  them through the protocol must handle the wrapper.</li>
+<li><strong>Async leaves stop early</strong> — after a fatal error, <code>ExpansionNotReadyError</code>
+  or an interruption, leaves that are still queued no longer reach the sink.</li>
+<li><strong>Which async error is raised</strong> — if several leaves raise, the fatal error
+  that happened first propagates, instead of the first in source order. It also
+  wins over an <code>ExpansionNotReadyError</code>. Cancellation and other non-<code>Exception</code>
+  errors still come first.</li>
+<li><strong>CLI exit codes</strong> (ADR-017, #195) — a run that is not ready exits 75 instead
+  of 3, and a run whose every attempted leaf failed, with no root not ready,
+  exits 1 instead of 2. Exit 3 now means a failed or empty discovery.</li>
 </ul>
 <h3 id="changed">Changed</h3>
 <ul>
+<li><strong><code>ladon run</code> output</strong> now starts with a <code>status</code> line.</li>
 <li><strong><code>resolve_multi()</code> without <code>run_id</code></strong> uses the current run's ID inside a run,
   instead of a fresh UUID per call. Outside a run nothing changes.</li>
+<li><strong><code>RunRecord.status</code></strong> accepts every <code>RunStatus</code> value besides <code>"running"</code>.</li>
 </ul>
 <h3 id="deprecated">Deprecated</h3>
 <ul>
+<li><strong><code>leaves_persisted</code></strong> on <code>RunResult</code> and <code>PluginRunResult</code> — use <code>committed</code>.
+  Reading it emits a <code>DeprecationWarning</code> and keeps working for one minor
+  release.</li>
 <li><strong><code>FetchPredicate.accepts() -&gt; bool</code></strong> — use <code>evaluate() -&gt; Verdict</code> instead.
   The boolean API remains supported for one full minor release and emits a
   <code>DeprecationWarning</code> on every legacy invocation.</li>
@@ -2305,9 +2348,8 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
   unexpected non-fatal <code>Sink.consume()</code> exception and continue with remaining
   leaves instead of aborting and losing the partial result. Async crawls now
   propagate leaf cancellation instead of silently counting it as a failure.
-  Consequently, the CLI now exits with code 2 for an ordinary
-  <code>Sink.consume()</code> exception recorded as a partial leaf failure; exit code 1
-  remains reserved for exceptions the runner does not isolate.</li>
+  The CLI exits with code 2 for a partial run and code 1 if every attempted
+  leaf fails and no root was not ready, or a fatal error ends the run.</li>
 <li><strong>Circuit-breaker HTTP 5xx accounting</strong> — returned 5xx responses now count
   as origin-health failures without changing their <code>Ok(...)</code> result contract;
   non-retryable 4xx responses remain successful breaker outcomes.</li>

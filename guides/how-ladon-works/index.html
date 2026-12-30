@@ -1929,7 +1929,7 @@ specific meaning that tells the runner exactly what to do:</p>
 <tr>
 <td><code>ExpansionNotReadyError</code></td>
 <td>Resource not ready yet</td>
-<td>Abort the run; retry next schedule</td>
+<td>Stop this root; a plugin run continues with the next one. Retry next schedule</td>
 </tr>
 <tr>
 <td><code>PartialExpansionError</code></td>
@@ -1950,6 +1950,11 @@ specific meaning that tells the runner exactly what to do:</p>
 <td><code>InputDataError</code></td>
 <td>Source data cannot become a record</td>
 <td><strong>Sink:</strong> as for <code>LeafUnavailableError</code>. <strong>Any expander:</strong> abort the run (re-raised to caller).</td>
+</tr>
+<tr>
+<td><code>LeafRejected</code></td>
+<td>Leaf is not wanted</td>
+<td><strong>Sink:</strong> count it as rejected and continue; not a failure</td>
 </tr>
 </tbody>
 </table>
@@ -1972,8 +1977,8 @@ propagate to the caller.</p>
 <a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>    <span class="n">on_leaf</span><span class="o">=</span><span class="n">my_persist</span><span class="p">,</span>
 <a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="p">)</span>
 </code></pre></div>
-<p><code>on_leaf</code> fires after every successful Sink call. If the Sink raises, <code>on_leaf</code>
-is never called for that leaf. What you do in <code>on_leaf</code> — write to a database,
+<p><code>on_leaf</code> fires after every successful Sink call. If the Sink raises, or returns
+a record wrapped in <code>Quarantined</code>, <code>on_leaf</code> is never called for that leaf. What you do in <code>on_leaf</code> — write to a database,
 append to a file, stream to S3, print to stdout — is entirely up to you.</p>
 <h2 id="what-ladon-provides-for-free">What Ladon provides for free</h2>
 <p>Because all plugins go through the same runner and <code>HttpClient</code>, every crawl

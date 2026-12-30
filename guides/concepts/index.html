@@ -1783,26 +1783,36 @@ Its counters describe separate parts of the pipeline:</p>
 <tbody>
 <tr>
 <td><code>leaves_consumed</code></td>
-<td>Leaves whose <code>Sink.consume()</code> completed successfully, even if <code>on_leaf</code> later failed.</td>
+<td>Leaves whose <code>Sink.consume()</code> returned, even if the record was quarantined or <code>on_leaf</code> later failed.</td>
 </tr>
 <tr>
-<td><code>leaves_persisted</code></td>
-<td>Leaves for which both <code>Sink.consume()</code> and <code>on_leaf</code> completed. Without an <code>on_leaf</code> callback, this equals <code>leaves_consumed</code>.</td>
+<td><code>committed</code></td>
+<td>Leaves for which both <code>Sink.consume()</code> and <code>on_leaf</code> completed. Without an <code>on_leaf</code> callback, a returned record is enough.</td>
 </tr>
 <tr>
 <td><code>leaves_failed</code></td>
-<td>Leaves whose <code>Sink.consume()</code> raised a non-fatal exception, whether a classified <code>LeafUnavailableError</code> or an unexpected exception. Callback failures are not included; find their count with <code>leaves_consumed - leaves_persisted</code>.</td>
+<td>Leaves whose <code>Sink.consume()</code> failed, whether with a classified <code>LeafUnavailableError</code> or an unexpected exception. Callback failures are not included.</td>
 </tr>
 </tbody>
 </table>
-<p>After <code>RunConfig.leaf_limit</code> is applied, the runner always maintains:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>leaves_consumed + leaves_failed == total leaves passed to Phase 3
+<p>These three are a summary. <code>result.run_record</code> has the complete accounting:
+after <code>RunConfig.leaf_limit</code> is applied, every selected leaf ends in exactly one
+of seven outcomes.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>selected == committed + failed + callback_failed + rejected
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>            + quarantined + deferred + skipped
 </code></pre></div>
-<p>For a successful, complete crawl, first make sure the call did not propagate
-an expansion error, then inspect <code>result.failures</code>. <code>leaves_failed == 0</code> alone
-is not sufficient: it says no Sink failed, but an earlier Expander branch may
-have been skipped. If your callback persists records, also check that
-<code>leaves_persisted == leaves_consumed</code>.</p>
+<p>So <code>leaves_consumed + leaves_failed</code> can be smaller than the number of leaves:
+rejected, deferred and skipped leaves are in neither. The
+<a href="../../api/runner/#leaf-outcomes">runner reference</a> says what leads to each
+outcome. An interrupted run is the one exception to the rule, and has
+<code>accounting_complete=False</code>.</p>
+<p><code>leaves_persisted</code> is the deprecated name of <code>committed</code>.</p>
+<p>To see whether a crawl succeeded, read <code>result.run_record.status</code>: it is <code>done</code>
+only if no leaf, callback or branch failed and every root was ready.
+<code>leaves_failed == 0</code> alone is not sufficient: it says no Sink failed, but an
+earlier Expander branch may have been skipped or a callback may have failed. If
+the call raises instead, the exception has the same record in its <code>run_record</code>
+attribute.</p>
 <p><code>failures</code> is the complete per-run diagnostic list, with one <code>CrawlFailure</code> per
 problem. A skipped branch of a later Expander has <code>stage="expand"</code> and
 <code>branch_isolated=True</code>; a failed leaf has <code>stage="consume"</code>, and a failing
@@ -1842,7 +1852,7 @@ text is preserved in <code>CrawlFailure.message</code> rather than being silentl
 <tr>
 <td><code>ExpansionNotReadyError</code></td>
 <td>The resource is not ready to expand, such as content that is not live.</td>
-<td>Re-raises from any Expander and aborts the run. Retry on a later schedule, not within the same run.</td>
+<td>From any Expander or a Sink, stops the current root. A whole-plugin run continues with the next root; a single-root call re-raises it. Retry on a later schedule, not within the same run.</td>
 </tr>
 <tr>
 <td><code>PartialExpansionError</code></td>
@@ -1864,6 +1874,11 @@ text is preserved in <code>CrawlFailure.message</code> rather than being silentl
 <td>A leaf was fetched, but the source's data cannot become a record, such as a withdrawn page.</td>
 <td>From a Sink, as for <code>LeafUnavailableError</code>, with <code>reason_category="input_data"</code>. From any Expander, re-raises.</td>
 </tr>
+<tr>
+<td><code>LeafRejected</code></td>
+<td>A leaf is not wanted, such as a duplicate or an item out of scope.</td>
+<td>From a Sink, counts the leaf as <code>rejected</code>, logs the reason and continues. It is not a failure.</td>
+</tr>
 </tbody>
 </table>
 <p>The first Expander produces the crawl root, so it has no sibling branch for
@@ -1872,7 +1887,8 @@ the rest of the tree. <code>PartialExpansionError</code> and
 <code>ChildListUnavailableError</code> are separate because the former says the payload
 was valid but incomplete, while the latter says there is no usable child list.</p>
 <p><code>AssetDownloadError</code> is deliberately outside this recovery taxonomy. The
-runner does not recover from it: it propagates and aborts the run. If an asset
+runner does not recover from it: it propagates and aborts the run, and leaves
+that have not started are skipped. If an asset
 failure should be non-fatal for a plugin, catch it inside that plugin before
 returning from its Expander or Sink.</p>
 <p>Cancellation and other non-<code>Exception</code> <code>BaseException</code> subclasses also
