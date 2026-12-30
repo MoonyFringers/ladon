@@ -11,6 +11,9 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Retry for idempotent POST requests** (#199) — `post(idempotent=True)`, or
+  `HttpClientConfig.idempotent_post`, retries a POST like a GET. It is off by
+  default. A file or an iterator as `data` is then refused with `ValueError`.
 - **Discovery outcomes and run record** (ADR-017, #192) — a source returns
   `EmptyDiscovery(reason)` when there is intentionally nothing to crawl.
   `PluginRunResult.run_record` is a `RunSnapshot` with the run identity, plugin
@@ -76,6 +79,9 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Breaking changes
 
+- **New `post()` parameter in the client protocols** —
+  `SyncHttpClientProtocol` and `AsyncHttpClientProtocol` have the optional
+  keyword `idempotent`. A client of your own needs it to pass a type check.
 - **Unexplained empty discovery** — zero refs without `EmptyDiscovery` are no
   longer a clean run: `run_record.status` is `discovery_empty` and a warning is
   logged.
