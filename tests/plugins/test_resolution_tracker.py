@@ -18,6 +18,7 @@ from ladon.observability import DecisionEvent
 from ladon.plugins.errors import LeafUnavailableError
 from ladon.plugins.models import Ref
 from ladon.plugins.resolution import MultiSourceSink, Verdict
+from ladon.run import RunContext, bind_run, make_identity
 
 # ---------------------------------------------------------------------------
 # Test helpers — shared with test_resolution.py by convention, not import
@@ -730,6 +731,16 @@ class TestRunIdAndTimestamp:
         sink.resolve_multi(_ref(), MagicMock())
         run_ids = {e.run_id for e in tracker.events}
         assert len(run_ids) == 2  # two separate resolution calls → two UUIDs
+
+    def test_run_id_defaults_to_the_current_run(self) -> None:
+        tracker = _CapturingTracker()
+        sink = _SimpleSink([_SimpleSource("s1", b"x")], tracker=tracker)
+        with bind_run(make_identity(RunContext(run_id="current"))):
+            sink.resolve_multi(_ref(), MagicMock())
+            assert {e.run_id for e in tracker.events} == {"current"}
+            tracker.events.clear()
+            sink.resolve_multi(_ref(), MagicMock(), run_id="explicit")
+        assert {e.run_id for e in tracker.events} == {"explicit"}
 
     def test_all_events_have_datetime_timestamp(self) -> None:
         from datetime import datetime

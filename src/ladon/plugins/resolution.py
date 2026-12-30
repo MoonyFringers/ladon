@@ -52,6 +52,7 @@ from unittest.mock import NonCallableMock
 from ..networking.errors import HttpClientError
 from ..networking.protocols import SyncHttpClientProtocol
 from ..observability import DecisionEvent, DecisionTracker, NullDecisionTracker
+from ..run import current_run
 from .errors import LeafUnavailableError
 from .models import Ref
 
@@ -384,8 +385,10 @@ class MultiSourceSink:
         Returns ``(None, None)`` if no source produced any result.
 
         ``run_id`` is forwarded to every :class:`~ladon.observability.DecisionEvent`
-        emitted during this call. Pass the runner's ``run_id`` for cross-item
-        correlation; omit it to get a fresh UUID scoped to this resolution.
+        emitted during this call. Omit it to use the ID of the
+        :func:`~ladon.run.current_run`, which correlates decisions across the
+        items of a crawl; outside a run, a fresh UUID scoped to this
+        resolution is used.
 
         .. note::
             :class:`~ladon.networking.errors.HttpClientError` and
@@ -395,7 +398,8 @@ class MultiSourceSink:
             :exc:`NotImplementedError` is re-raised immediately so the
             "subclass must override" contract is preserved.
         """
-        _run_id = run_id or str(uuid.uuid4())
+        run = current_run()
+        _run_id = run_id or (str(uuid.uuid4()) if run is None else run.run_id)
         ref_name = _diagnostic_attribute(ref, "url")
         best_data: bytes | None = None
         best_source: Any | None = None

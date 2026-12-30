@@ -24,9 +24,9 @@ def _empty_metadata() -> dict[str, Any]:
 class DecisionEvent:
     """One decision emitted by the resolution loop.
 
-    ``run_id`` correlates all decisions from a single ``resolve_multi``
-    call (or, when the caller passes the runner's ``run_id``, across all
-    items in a full crawl run).
+    ``run_id`` is the explicit ID passed to ``resolve_multi()`` if there is
+    one, otherwise the current run's, which correlates all decisions of that
+    run. Outside a run it covers a single ``resolve_multi()`` call.
 
     ``ref`` is the item identifier (typically the URL from ``Ref.url``).
     ``source`` is ``None`` only for ``no_result`` events (loop exhausted

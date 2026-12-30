@@ -30,6 +30,19 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`rejection_info()`** — optional duck-typed extension point on
   `FetchPredicate` implementations for adding predicate-specific diagnostics
   to `predicate_rejected` decision-event metadata.
+- **Run identity** (ADR-017, #191) — all eight runner functions accept a
+  keyword-only `context=RunContext(...)` with `run_id`, `parent_run_id`,
+  `attempt` and `labels`; a UUIDv4 `run_id` is generated when none is given.
+  `current_run()` returns the `RunIdentity` inside a run, runner log records
+  gain a `run_id` attribute, and a `CrawlPlan` made with a context executes
+  under the identity it was planned with. Planning without a context is the
+  exception: it has no identity of its own, leaves `current_run()` as it was,
+  and the run starts when the plan is executed.
+
+### Changed
+
+- **`resolve_multi()` without `run_id`** uses the current run's ID inside a run,
+  instead of a fresh UUID per call. Outside a run nothing changes.
 
 ### Deprecated
 
