@@ -2207,6 +2207,9 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
 <h2 id="unreleased"><a href="https://github.com/MoonyFringers/ladon/compare/v0.3.2...HEAD">Unreleased</a></h2>
 <h3 id="added">Added</h3>
 <ul>
+<li><strong>Retry for idempotent POST requests</strong> (#199) — <code>post(idempotent=True)</code>, or
+  <code>HttpClientConfig.idempotent_post</code>, retries a POST like a GET. It is off by
+  default. A file or an iterator as <code>data</code> is then refused with <code>ValueError</code>.</li>
 <li><strong>Discovery outcomes and run record</strong> (ADR-017, #192) — a source returns
   <code>EmptyDiscovery(reason)</code> when there is intentionally nothing to crawl.
   <code>PluginRunResult.run_record</code> is a <code>RunSnapshot</code> with the run identity, plugin
@@ -2272,6 +2275,9 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
 </ul>
 <h3 id="breaking-changes">Breaking changes</h3>
 <ul>
+<li><strong>New <code>post()</code> parameter in the client protocols</strong> —
+  <code>SyncHttpClientProtocol</code> and <code>AsyncHttpClientProtocol</code> have the optional
+  keyword <code>idempotent</code>. A client of your own needs it to pass a type check.</li>
 <li><strong>Unexplained empty discovery</strong> — zero refs without <code>EmptyDiscovery</code> are no
   longer a clean run: <code>run_record.status</code> is <code>discovery_empty</code> and a warning is
   logged.</li>

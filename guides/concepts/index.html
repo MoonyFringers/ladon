@@ -1909,8 +1909,10 @@ raising a transport failure into plugin code. A <code>Result</code> contains eit
 <p>This makes expected network outcomes explicit and preserves request context
 such as status and retry information alongside either outcome. For most HTTP
 statuses, status is transport metadata: the client returns <code>Ok</code>, so a plugin
-chooses what a non-2xx response means for its site. The exception is a safe
-<code>GET</code> or <code>HEAD</code> response whose status is configured in <code>retry_on_status</code>
+chooses what a non-2xx response means for its site. The exception is a
+response to a <code>GET</code> or <code>HEAD</code> request, or to a
+<a href="../../api/networking/#retrying-post-requests">POST marked as idempotent</a>,
+whose status is configured in <code>retry_on_status</code>
 (by default, 429 and 503): the client retries it and returns
 <code>Err(RateLimitedError(...))</code> when those retries are exhausted, because it
 already recognizes that response as a rate-limit signal.</p>
