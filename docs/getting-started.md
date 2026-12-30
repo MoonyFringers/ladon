@@ -82,6 +82,7 @@ the config is immutable after construction.
 | `verify_tls` | `True` | Verify TLS certificates |
 | `circuit_breaker_failure_threshold` | `None` | Enable circuit breaker (None = disabled) |
 | `circuit_breaker_recovery_seconds` | `60.0` | Seconds before HALF_OPEN probe |
+| `idempotent_post` | `False` | [Retry POST requests](api/networking.md#retrying-post-requests) like GET requests |
 | `respect_robots_txt` | `False` | Enforce robots.txt rules |
 
 ## Ethical note: robots.txt

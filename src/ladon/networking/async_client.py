@@ -17,6 +17,7 @@ from typing import Any, Mapping
 import httpx
 
 from ._async_policy_base import AsyncPolicyBase
+from ._post_retry import resolve_idempotent_post
 from .config import HttpClientConfig
 from .errors import (
     HttpClientError,
@@ -178,9 +179,7 @@ class AsyncHttpClient(AsyncPolicyBase):
         """Return True for any httpx transport exception."""
         return isinstance(exc, httpx.RequestError)
 
-    def _is_retryable_exception(self, method: str, exc: Exception) -> bool:
-        if method.upper() not in {"GET", "HEAD"}:
-            return False
+    def _is_retryable_exception(self, exc: Exception) -> bool:
         return isinstance(exc, (httpx.TimeoutException, httpx.ConnectError))
 
     def _client_for_proxy(
@@ -335,12 +334,24 @@ class AsyncHttpClient(AsyncPolicyBase):
         timeout: float | None = None,
         allow_redirects: bool = True,
         context: Mapping[str, Any] | None = None,
+        idempotent: bool | None = None,
     ) -> Result[bytes, Exception]:
         """Perform an async HTTP POST request.
 
+        Args:
+            idempotent: Whether this request may be retried like a GET.
+                ``None`` takes ``HttpClientConfig.idempotent_post``.
+
         Returns:
             Result containing response bytes on success, or an error on failure.
+
+        Raises:
+            ValueError: The request may be retried but *data* is a file or an
+                iterator.
         """
+        may_retry = resolve_idempotent_post(
+            idempotent, self._config.idempotent_post, data
+        )
         timeout_obj = self._to_httpx_timeout(timeout)
         merged_params = self._merge_params(params)
 
@@ -362,6 +373,7 @@ class AsyncHttpClient(AsyncPolicyBase):
             timeout=timeout_obj,
             request_fn=_fn,
             value_builder=lambda r: r.content,
+            idempotent=may_retry,
         )
 
     async def download(

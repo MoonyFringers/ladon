@@ -50,7 +50,10 @@ class SyncHttpClientProtocol(Protocol):
         timeout: float | None = None,
         allow_redirects: bool = True,
         context: Mapping[str, Any] | None = None,
-    ) -> Result[bytes, Exception]: ...
+        idempotent: bool | None = None,
+    ) -> Result[bytes, Exception]:
+        """POST; ``idempotent`` allows retries, ``None`` takes the default."""
+        ...
 
     def download(
         self,
@@ -107,7 +110,10 @@ class AsyncHttpClientProtocol(Protocol):
         timeout: float | None = None,
         allow_redirects: bool = True,
         context: Mapping[str, Any] | None = None,
-    ) -> Result[bytes, Exception]: ...
+        idempotent: bool | None = None,
+    ) -> Result[bytes, Exception]:
+        """POST; ``idempotent`` allows retries, ``None`` takes the default."""
+        ...
 
     async def download(
         self,

@@ -77,7 +77,7 @@ class AsyncPolicyBase(ABC):
         """Return True iff *exc* is a library transport exception, not a logic error."""
 
     @abstractmethod
-    def _is_retryable_exception(self, method: str, exc: Exception) -> bool:
+    def _is_retryable_exception(self, exc: Exception) -> bool:
         """Return True for transport errors that should trigger a retry."""
 
     @abstractmethod
@@ -337,6 +337,7 @@ class AsyncPolicyBase(ABC):
         timeout: Any,
         request_fn: Any,
         value_builder: Callable[[Any], ResponseValue],
+        idempotent: bool = False,
     ) -> Result[ResponseValue, Exception]:
         """Execute async request with retries, circuit breaking, and rate limiting."""
         host = urlparse(url).netloc
@@ -358,7 +359,7 @@ class AsyncPolicyBase(ABC):
 
         try:
             await self._enforce_rate_limit(host)
-            is_safe_method = method.upper() in {"GET", "HEAD"}
+            may_retry = idempotent or method.upper() in {"GET", "HEAD"}
             pool = self._config.proxy_pool
             attempts = 0
             last_error: Exception | None = None
@@ -381,7 +382,7 @@ class AsyncPolicyBase(ABC):
                     )
                     if (
                         response.status_code in self._config.retry_on_status
-                        and is_safe_method
+                        and may_retry
                     ):
                         last_blocked_retry_after = self._parse_retry_after(
                             response
@@ -440,7 +441,8 @@ class AsyncPolicyBase(ABC):
                     last_blocked_retry_after = None
                     if (
                         attempts >= self._max_attempts()
-                        or not self._is_retryable_exception(method, exc)
+                        or not may_retry
+                        or not self._is_retryable_exception(exc)
                     ):
                         break
                     if pool is not None:

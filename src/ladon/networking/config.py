@@ -126,7 +126,8 @@ class HttpClientConfig:
     # Disabled by default; enable for any public-web crawl — see class docstring.
     respect_robots_txt: bool = False
     # HTTP status codes that trigger automatic retry with Retry-After respect.
-    # Only GET/HEAD are auto-retried; POST/etc. receive the response as-is.
+    # Only GET, HEAD and idempotent POST requests are auto-retried; any other
+    # request receives the response as-is.
     retry_on_status: frozenset[int] = frozenset({429, 503})
     max_retry_after_seconds: float = 300.0
     # When True, applies full jitter to exponential backoff: sleep duration is
@@ -155,6 +156,10 @@ class HttpClientConfig:
     backend: Literal["requests", "curl-cffi"] = "requests"
     # Browser fingerprint for curl-cffi impersonation.  See class docstring.
     impersonate: str | None = None
+    # Retry POST requests like GET requests.  Safe only when the POST just
+    # reads, such as a search form or a GraphQL query; one call can override
+    # it with post(idempotent=...).
+    idempotent_post: bool = False
 
     def __post_init__(self) -> None:
         if self.retries < 0:

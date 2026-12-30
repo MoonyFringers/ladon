@@ -43,8 +43,9 @@ class ProxyPool(Protocol):
 
         Called before each retry and once more after the final exhausted
         attempt, so pool implementations see every failure including the
-        terminal one.  Not called for non-retryable methods (POST, etc.)
-        on transport errors.
+        terminal one.  A default POST that ends in a transport error calls it
+        once, for that attempt; an idempotent POST also calls it before every
+        retry, like GET.
         """
         ...
 

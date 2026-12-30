@@ -11,6 +11,7 @@ from typing import Any, Mapping, MutableMapping
 
 import requests
 
+from ._post_retry import resolve_idempotent_post
 from ._sync_policy_base import SyncPolicyBase
 from .config import HttpClientConfig
 from .errors import (
@@ -74,10 +75,8 @@ class HttpClient(SyncPolicyBase):
         """Return True for any requests library transport exception."""
         return isinstance(exc, requests.exceptions.RequestException)
 
-    def _is_retryable_exception(self, method: str, exc: Exception) -> bool:
+    def _is_retryable_exception(self, exc: Exception) -> bool:
         """Return True for retryable transport errors."""
-        if method.upper() not in {"GET", "HEAD"}:
-            return False
         return isinstance(
             exc,
             (requests.exceptions.Timeout, requests.exceptions.ConnectionError),
@@ -204,6 +203,7 @@ class HttpClient(SyncPolicyBase):
         timeout: float | None = None,
         allow_redirects: bool = True,
         context: Mapping[str, Any] | None = None,
+        idempotent: bool | None = None,
     ) -> Result[bytes, Exception]:
         """Perform an HTTP POST request.
 
@@ -216,10 +216,19 @@ class HttpClient(SyncPolicyBase):
             timeout: Override timeout in seconds for this request.
             allow_redirects: Whether redirects should be followed.
             context: Optional caller context for logging/tracing.
+            idempotent: Whether this request may be retried like a GET.
+                ``None`` takes ``HttpClientConfig.idempotent_post``.
 
         Returns:
             Result containing response bytes on success, or an error on failure.
+
+        Raises:
+            ValueError: The request may be retried but *data* is a file or an
+                iterator.
         """
+        may_retry = resolve_idempotent_post(
+            idempotent, self._config.idempotent_post, data
+        )
         resolved_timeout = self._get_timeout(timeout)
         return self._request(
             method="POST",
@@ -237,6 +246,7 @@ class HttpClient(SyncPolicyBase):
                 verify=self._config.verify_tls,
             ),
             value_builder=self._content_value,
+            idempotent=may_retry,
         )
 
     def download(

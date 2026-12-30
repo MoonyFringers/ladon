@@ -54,7 +54,7 @@ class _PolicyClient(AsyncPolicyBase):
     def _is_transport_exception(self, exc: Exception) -> bool:
         return isinstance(exc, _TransportFailure)
 
-    def _is_retryable_exception(self, method: str, exc: Exception) -> bool:
+    def _is_retryable_exception(self, exc: Exception) -> bool:
         return False
 
     async def _execute_attempt(

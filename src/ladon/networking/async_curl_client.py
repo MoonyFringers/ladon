@@ -26,6 +26,7 @@ from ._cffi_common import cffi_exc as _cffi_exc
 from ._cffi_common import curl_cffi_available as _curl_cffi_available
 from ._cffi_common import import_error_msg as _import_error_msg
 from ._cffi_common import valid_impersonate as _valid_impersonate
+from ._post_retry import resolve_idempotent_post
 from .config import HttpClientConfig
 from .errors import (
     HttpClientError,
@@ -127,9 +128,7 @@ class AsyncCurlHttpClient(AsyncPolicyBase):
         """Return True for any curl-cffi transport exception."""
         return isinstance(exc, _cffi_exc.RequestException)
 
-    def _is_retryable_exception(self, method: str, exc: Exception) -> bool:
-        if method.upper() not in {"GET", "HEAD"}:
-            return False
+    def _is_retryable_exception(self, exc: Exception) -> bool:
         # SSLError subclasses ConnectionError and will be retried here; cert
         # failures are not transient but exhausting retries is the safe default.
         return isinstance(exc, (_cffi_exc.Timeout, _cffi_exc.ConnectionError))
@@ -275,6 +274,7 @@ class AsyncCurlHttpClient(AsyncPolicyBase):
         timeout: float | None = None,
         allow_redirects: bool = True,
         context: Mapping[str, Any] | None = None,
+        idempotent: bool | None = None,
     ) -> Result[bytes, Exception]:
         """Perform an async HTTP POST request.
 
@@ -287,10 +287,19 @@ class AsyncCurlHttpClient(AsyncPolicyBase):
             timeout: Override timeout in seconds for this request.
             allow_redirects: Whether redirects should be followed.
             context: Optional caller context for logging/tracing.
+            idempotent: Whether this request may be retried like a GET.
+                ``None`` takes ``HttpClientConfig.idempotent_post``.
 
         Returns:
             Result containing response bytes on success, or an error on failure.
+
+        Raises:
+            ValueError: The request may be retried but *data* is a file or an
+                iterator.
         """
+        may_retry = resolve_idempotent_post(
+            idempotent, self._config.idempotent_post, data
+        )
         resolved_timeout = self._get_timeout(timeout)
         merged_params = self._merge_params(params)
 
@@ -313,6 +322,7 @@ class AsyncCurlHttpClient(AsyncPolicyBase):
             timeout=resolved_timeout,
             request_fn=_fn,
             value_builder=lambda r: r.content,
+            idempotent=may_retry,
         )
 
     async def download(

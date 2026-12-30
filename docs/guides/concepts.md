@@ -144,8 +144,10 @@ else:
 This makes expected network outcomes explicit and preserves request context
 such as status and retry information alongside either outcome. For most HTTP
 statuses, status is transport metadata: the client returns `Ok`, so a plugin
-chooses what a non-2xx response means for its site. The exception is a safe
-`GET` or `HEAD` response whose status is configured in `retry_on_status`
+chooses what a non-2xx response means for its site. The exception is a
+response to a `GET` or `HEAD` request, or to a
+[POST marked as idempotent](../api/networking.md#retrying-post-requests),
+whose status is configured in `retry_on_status`
 (by default, 429 and 503): the client retries it and returns
 `Err(RateLimitedError(...))` when those retries are exhausted, because it
 already recognizes that response as a rate-limit signal.

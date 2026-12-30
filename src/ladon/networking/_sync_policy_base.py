@@ -70,7 +70,7 @@ class SyncPolicyBase(ABC):
         """Return True iff *exc* is a library transport exception, not a logic error."""
 
     @abstractmethod
-    def _is_retryable_exception(self, method: str, exc: Exception) -> bool:
+    def _is_retryable_exception(self, exc: Exception) -> bool:
         """Return True for transport errors that should trigger a retry."""
 
     @abstractmethod
@@ -349,6 +349,7 @@ class SyncPolicyBase(ABC):
         timeout: float | tuple[float, float],
         request_fn: Callable[[], Any],
         value_builder: Callable[[Any], ResponseValue],
+        idempotent: bool = False,
     ) -> Result[ResponseValue, Exception]:
         """Execute request with retries, circuit breaking, and normalised metadata."""
         host = urlparse(url).netloc
@@ -380,7 +381,7 @@ class SyncPolicyBase(ABC):
             return Err(exc, meta=meta)
 
         self._enforce_rate_limit(host)
-        is_safe_method = method.upper() in {"GET", "HEAD"}
+        may_retry = idempotent or method.upper() in {"GET", "HEAD"}
         pool = self._config.proxy_pool
         attempts = 0
         last_error: Exception | None = None
@@ -401,7 +402,7 @@ class SyncPolicyBase(ABC):
                 response = request_fn()
                 if (
                     response.status_code in self._config.retry_on_status
-                    and is_safe_method
+                    and may_retry
                 ):
                     last_blocked_retry_after = self._parse_retry_after(response)
                     last_blocked_response = response
@@ -453,7 +454,8 @@ class SyncPolicyBase(ABC):
                 last_blocked_retry_after = None
                 if (
                     attempts >= self._max_attempts()
-                    or not self._is_retryable_exception(method, exc)
+                    or not may_retry
+                    or not self._is_retryable_exception(exc)
                 ):
                     break
                 if pool is not None:
