@@ -61,7 +61,8 @@ export_parquet("hn.db", "hn.parquet")
 Adapters implement the SES protocol **structurally** — no inheritance from
 any Ladon base class is required. The three components to implement are:
 
-- **Source** — discovers the list of root references to crawl
+- **Source** — discovers the root references to crawl, or returns
+  `EmptyDiscovery` when there is intentionally nothing to crawl
 - **Expander** — maps a reference to a domain record and child references
 - **Sink** — receives each leaf record for persistence or downstream use
 

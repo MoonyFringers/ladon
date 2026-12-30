@@ -14,6 +14,7 @@ import logging
 import pickle
 import uuid
 from collections.abc import Callable, Sequence
+from contextlib import nullcontext, suppress
 from dataclasses import FrozenInstanceError, asdict, dataclass, field, replace
 from typing import Any, cast
 
@@ -418,7 +419,9 @@ class _Abort(BaseException):
 # share one context: asyncio.run() would hide a missing reset.
 def _drive(result: Any) -> None:
     if asyncio.iscoroutine(result):
-        result.send(None)
+        # StopIteration is how a coroutine driven by hand returns.
+        with suppress(StopIteration):
+            result.send(None)
 
 
 @pytest.mark.parametrize("error", [RuntimeError("boom"), _Abort("boom")])
@@ -441,7 +444,13 @@ def test_binding_is_restored_after_discovery_raises(
     before = None if outer is None else make_identity(RunContext(run_id=outer))
 
     def check() -> None:
-        with pytest.raises(type(error)):
+        # An Exception is returned as a discovery failure, not raised.
+        raises = (
+            nullcontext()
+            if isinstance(error, Exception)
+            else pytest.raises(type(error))
+        )
+        with raises:
             _drive(_ENTRIES[name].start(adapter, {}))
         assert current_run() is before
 

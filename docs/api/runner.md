@@ -55,6 +55,61 @@ Asyncio tasks and `asyncio.to_thread()` carry `current_run()` over. Work
 submitted to a thread pool does not do so reliably, so submit it under a copy of
 the context: `pool.submit(contextvars.copy_context().run, work)`.
 
+## Run record
+
+`run_plugin()` and `async_run_plugin()` set `PluginRunResult.run_record`, a
+frozen `RunSnapshot` that says which run it was and how it ended. It holds the
+run identity, the plugin's `name` and optional `version` attribute, the Ladon
+version, the UTC start and finish times, `discovered`, `roots_started`, the
+`failures` of the whole run and its `status`. `top_ref` is `None` for a plugin
+run. The record is ignored when two results are compared.
+
+For a run whose roots all returned, the first matching `status` applies:
+
+| `status` | Condition |
+|---|---|
+| `failed` | Leaves were attempted and none completed its consume and callback pipeline |
+| `partial` | A leaf, a callback or a branch failed |
+| `done` | Everything else |
+
+`discovery_failed` and `discovery_empty` are described below. `cancelled` and
+`not_ready` exist in `RunStatus` but no runner reports them yet. A fatal error
+from processing a root, or a not-ready error from an expander or the sink, still
+propagates, and there is no record. A not-ready error raised by an `on_leaf`
+callback is an ordinary callback failure. Raised by `discover()`, it is a
+discovery failure like any other `Exception`.
+
+```python
+result = run_plugin(plugin, client, RunConfig())
+if result.run_record.status is not RunStatus.DONE:
+    alert(result.run_record)
+```
+
+## Discovery outcomes
+
+Discovery is the call to `discover()` and the reading of the whole iterable it
+returns. An async source may return a lazy synchronous iterable, such as a
+generator, but not an async iterable.
+
+| Discovery | `status` | `discovered` | Roots |
+|---|---|---|---|
+| Refs found | From the table above | Their number | Run |
+| `EmptyDiscovery(reason)` | `done` | 0 | None |
+| Zero refs without `EmptyDiscovery` | `discovery_empty` | 0 | None |
+| Any `Exception` | `discovery_failed` | Refs read before it | None |
+
+A source returns `EmptyDiscovery` when there is intentionally nothing to crawl.
+The runner logs its reason. Unexplained zero refs are logged as a warning,
+because they usually mean that a listing page changed.
+
+A discovery error does not propagate. The refs read before it are dropped, and
+the run record has one failure with `stage="discover"`. The deprecated `errors`
+also holds `"discovery failed: <message>"`. This includes
+`ExpansionNotReadyError` raised by `discover()`. `KeyboardInterrupt` and other
+non-`Exception` errors propagate.
+
+A plugin without expanders raises `ValueError` before `discover()` is called.
+
 ## Failures
 
 `RunResult.failures` holds one `CrawlFailure` for each skipped expander branch,
@@ -71,8 +126,8 @@ for failure in result.failures:
         print(f"try {failure.ref} again in a later run")
 ```
 
-- `stage` is `"expand"`, `"consume"` or `"callback"`. `"discover"` is reserved:
-  no runner reports it yet, and a discovery error propagates.
+- `stage` is `"discover"`, `"expand"`, `"consume"` or `"callback"`.
+  `"discover"` appears only in a `run_record`, because no root was run.
 - `reason_category` is `"input_data"` when the plugin raised `InputDataError`,
   and `"crawler_structural"` for everything else.
 - `retryable` says whether a **later run** may succeed. It is the first `bool`
@@ -83,8 +138,9 @@ for failure in result.failures:
   executed plan, because a plan does not keep it.
 
 A fatal error propagates to the caller and is not in `failures`. A
-`PluginRunResult` has no `failures` of its own; read those of each entry in
-`results`.
+`PluginRunResult` has no `failures` of its own. `run_record.failures` covers the
+run: the discovery failure, or those of every root in root order. The `failures`
+of each entry in `results` cover one root.
 
 `CrawlPlan.failures` holds the branches skipped during planning. Execution
 carries them into its result with their original `ts`, and raises `ValueError`
@@ -131,6 +187,18 @@ typed plugin errors that determine runner recovery behaviour.
 ## PluginRunResult
 
 ::: ladon.runner.PluginRunResult
+
+## RunSnapshot
+
+::: ladon.run.RunSnapshot
+
+## RunStatus
+
+::: ladon.run.RunStatus
+
+## EmptyDiscovery
+
+::: ladon.run.EmptyDiscovery
 
 ## RunContext
 

@@ -16,7 +16,7 @@ Source  →  [Expander, …]  →  Sink
 
 | Role | Question it answers | Output |
 |---|---|---|
-| **Source** | Where do I start? | A list of top-level refs |
+| **Source** | Where do I start? | Top-level refs, or `EmptyDiscovery` |
 | **Expander** | What's inside this node? | A record + child refs |
 | **Sink** | What's at this leaf? | A final record |
 
@@ -29,6 +29,11 @@ discovered roots in source order, and then:
 3. Calls `Sink.consume()` on every leaf ref.
 4. Fires the `on_leaf` callback (your persistence hook) after each success.
 
+A Source that intentionally has nothing to crawl returns
+`EmptyDiscovery(reason)`. The result's `run_record.status` then differs from the
+one for a discovery that failed or found nothing without saying why; see
+[Discovery outcomes](../api/runner.md#discovery-outcomes).
+
 Ladon owns discovery, traversal, error counting, rate limiting, and the leaf
 limit. Your code owns the parsing. Use `run_crawl(top_ref, ...)` or
 `async_run_crawl(top_ref, ...)` only when your application deliberately owns
@@ -36,7 +41,8 @@ root discovery or must process one known root. For that lower-level path, call
 `Source.discover(client)` and loop over its refs, calling `run_crawl()` once
 per ref. With the async API, discovery must be awaited: call
 `await AsyncSource.discover(client)` and loop over its refs, calling
-`async_run_crawl()` once per ref. See the [Hacker News tree-crawl cookbook
+`async_run_crawl()` once per ref. A source typed as the protocol may also
+return `EmptyDiscovery`, so check for it before looping. See the [Hacker News tree-crawl cookbook
 example](cookbook.md#multi-level-tree-crawl-hacker-news) for the complete
 pattern.
 

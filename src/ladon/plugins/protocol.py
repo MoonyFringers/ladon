@@ -21,12 +21,13 @@ LeafRecordT]`` bundles all three.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import runtime_checkable
 
 from typing_extensions import Any, Protocol, TypeVar
 
 from ..networking.protocols import SyncHttpClientProtocol
+from ..run import EmptyDiscovery
 from .models import Expansion
 
 SourceRefT_co = TypeVar("SourceRefT_co", covariant=True, default=object)
@@ -56,8 +57,14 @@ class Source(Protocol[SourceRefT_co]):
 
     def discover(
         self, client: SyncHttpClientProtocol
-    ) -> Sequence[SourceRefT_co]:
-        """Return all discoverable top-level references."""
+    ) -> Iterable[SourceRefT_co] | EmptyDiscovery:
+        """Return all discoverable top-level references.
+
+        When there is intentionally nothing to crawl, return
+        :class:`~ladon.run.EmptyDiscovery` with the reason: zero refs without
+        it are reported as a problem. A generator is fine; it is read to the
+        end before the first root is run.
+        """
         ...
 
 

@@ -11,6 +11,11 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Discovery outcomes and run record** (ADR-017, #192) — a source returns
+  `EmptyDiscovery(reason)` when there is intentionally nothing to crawl.
+  `PluginRunResult.run_record` is a `RunSnapshot` with the run identity, plugin
+  and Ladon versions, times, discovery and root counts, failures and a
+  `RunStatus`. A discovery error is a `CrawlFailure` with `stage="discover"`.
 - **Generic SES protocol types** — `Ref[RawT]`,
   `Expansion[RecordT, ChildRawT]`, `Source`, `Expander`, `Sink`,
   `CrawlPlugin`, and `CrawlPlan` now preserve concrete adapter types under
@@ -51,6 +56,22 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `RateLimitedError`: a later run may succeed. `raise ... from result.error`
   passes it on to the `CrawlFailure`.
 
+### Breaking changes
+
+- **Unexplained empty discovery** — zero refs without `EmptyDiscovery` are no
+  longer a clean run: `run_record.status` is `discovery_empty` and a warning is
+  logged.
+- **Discovery errors are returned** — `run_plugin()` and `async_run_plugin()`
+  no longer raise an `Exception` from `discover()` or its iterable. They return
+  a result without roots, with status `discovery_failed`; the deprecated
+  `errors` holds `discovery failed: <message>`. A plugin without expanders now
+  raises `ValueError` before discovery.
+- **`Source.discover()` and `AsyncSource.discover()`** return
+  `Iterable[RefT] | EmptyDiscovery` instead of `Sequence[RefT]`. Code that
+  calls them through the protocol must handle the marker.
+- **`PluginRunResult.run_record`** is a required keyword-only argument of the
+  constructor and of `from_runs()`.
+
 ### Changed
 
 - **`resolve_multi()` without `run_id`** uses the current run's ID inside a run,
@@ -62,7 +83,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   The boolean API remains supported for one full minor release and emits a
   `DeprecationWarning` on every legacy invocation.
 - **Reading `errors`** on `RunResult`, `PluginRunResult` and `CrawlPlan` — use
-  `failures` instead; for a `PluginRunResult`, those of each entry in `results`.
+  `failures` instead. For a `PluginRunResult`, `run_record.failures` covers the
+  run, and the `failures` of each entry in `results` cover one root.
   Reading emits a `DeprecationWarning` and keeps working for one minor release.
   `errors` is still a required constructor argument and its strings are
   unchanged.

@@ -11,7 +11,8 @@ Replace the parsing and URLs with those for the site you are allowed to crawl.
 
 Use one expander when every page in a paginated listing contains the leaves.
 Have your `Source.discover()` return one `Ref` per page, then call
-`run_plugin()` once. This example uses a public GitHub API listing page; the
+`run_plugin()` once. If there is intentionally nothing to crawl, return
+`EmptyDiscovery(reason)`, not an empty list. This example uses a public GitHub API listing page; the
 `page` value is context you can use in logs or persistence.
 
 This example and the Hacker News tree crawl below use live external services,
@@ -55,7 +56,9 @@ to carry `story_id` from `HNExpander` to `HNSink`.
 ## Resume a not-ready or partial crawl
 
 Catch runner-level expansion errors at the scheduling boundary. An
-`ExpansionNotReadyError` always propagates: do not retry it in the same run.
+`ExpansionNotReadyError` from an expander or the sink propagates: do not retry
+it in the same run. Raised by an `on_leaf` callback, it is an ordinary callback
+failure; raised by `discover()`, it is a discovery failure.
 A `PartialExpansionError` also propagates when the *first* expander raises it;
 at later levels the runner skips only that branch and adds a failure with
 `branch_isolated=True` to `RunResult.failures`.
