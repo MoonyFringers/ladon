@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import pathlib
 import sqlite3
+from collections.abc import Iterator
 from datetime import datetime, timezone
 
 import pytest
@@ -34,8 +35,9 @@ def _event(
 
 
 @pytest.fixture
-def tracker() -> SqliteDecisionTracker:
-    return SqliteDecisionTracker(":memory:")
+def tracker() -> Iterator[SqliteDecisionTracker]:
+    with SqliteDecisionTracker(":memory:") as db:
+        yield db
 
 
 class TestSqliteDecisionTrackerRoundTrip:
