@@ -2088,6 +2088,8 @@ before using the result.</p>
 returned root in source order. Its <code>PluginRunResult.results</code> preserves each
 root's <code>RunResult</code>; <code>leaf_limit</code> applies per root. Use <code>run_crawl(top_ref, ...)</code>
 when your application deliberately owns discovery or has one known root.
+Inside <code>on_leaf</code>, <code>current_leaf()</code> says which run, root and leaf the record
+belongs to; see <a href="../../api/runner/#leaf-provenance">Leaf provenance</a>.
 Check <code>result.run_record.status</code> to see how the run ended: a discovery error is
 returned, not raised, and so is a root that is not ready. A fatal error is
 raised, with the same record in its <code>run_record</code> attribute.

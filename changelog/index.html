@@ -2207,6 +2207,9 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
 <h2 id="unreleased"><a href="https://github.com/MoonyFringers/ladon/compare/v0.3.2...HEAD">Unreleased</a></h2>
 <h3 id="added">Added</h3>
 <ul>
+<li><strong>Leaf provenance</strong> (ADR-017, #198) — <code>current_leaf()</code> returns a <code>LeafContext</code>
+  in the sink and the leaf callback: the run, the ref and its parent, and the
+  root and leaf index. No signature changes.</li>
 <li><strong>Retry for idempotent POST requests</strong> (#199) — <code>post(idempotent=True)</code>, or
   <code>HttpClientConfig.idempotent_post</code>, retries a POST like a GET. It is off by
   default. A file or an iterator as <code>data</code> is then refused with <code>ValueError</code>.</li>
