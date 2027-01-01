@@ -133,19 +133,21 @@ class AsyncCurlHttpClient(AsyncPolicyBase):
         # failures are not transient but exhausting retries is the safe default.
         return isinstance(exc, (_cffi_exc.Timeout, _cffi_exc.ConnectionError))
 
-    def _apply_proxy(self, proxy: Mapping[str, str] | None) -> None:
-        self._session.proxies.clear()
-        if proxy is not None:
-            self._session.proxies.update(proxy)
-
     async def _execute_attempt(
         self,
         request_fn: Any,
         proxy: Mapping[str, str] | None,
     ) -> Any:
+        # The proxy goes with the request, never into the shared session:
+        # curl-cffi awaits a free handle before it reads the session's proxies,
+        # and another request would have replaced them by then.
+        proxy_kwargs: dict[str, Any] = {}
         if self._config.proxy_pool is not None:
-            self._apply_proxy(proxy)
-        return await request_fn()
+            # curl-cffi reads ``proxies=None`` as "use the session's". The
+            # session has none, because the config does not allow both
+            # ``proxies`` and ``proxy_pool``, so no proxy comes from Ladon.
+            proxy_kwargs["proxies"] = None if proxy is None else dict(proxy)
+        return await request_fn(proxy_kwargs)
 
     def _handle_request_exception(
         self,
@@ -199,7 +201,7 @@ class AsyncCurlHttpClient(AsyncPolicyBase):
         resolved_timeout = self._get_timeout(timeout)
         merged_params = self._merge_params(params)
 
-        async def _fn() -> Any:
+        async def _fn(proxy_kwargs: dict[str, Any]) -> Any:
             return await self._session.get(
                 url,
                 headers=headers,
@@ -207,6 +209,7 @@ class AsyncCurlHttpClient(AsyncPolicyBase):
                 timeout=resolved_timeout,
                 allow_redirects=allow_redirects,
                 verify=self._config.verify_tls,
+                **proxy_kwargs,
             )
 
         return await self._request(
@@ -244,7 +247,7 @@ class AsyncCurlHttpClient(AsyncPolicyBase):
         resolved_timeout = self._get_timeout(timeout)
         merged_params = self._merge_params(params)
 
-        async def _fn() -> Any:
+        async def _fn(proxy_kwargs: dict[str, Any]) -> Any:
             return await self._session.head(
                 url,
                 headers=headers,
@@ -252,6 +255,7 @@ class AsyncCurlHttpClient(AsyncPolicyBase):
                 timeout=resolved_timeout,
                 allow_redirects=allow_redirects,
                 verify=self._config.verify_tls,
+                **proxy_kwargs,
             )
 
         return await self._request(
@@ -303,7 +307,7 @@ class AsyncCurlHttpClient(AsyncPolicyBase):
         resolved_timeout = self._get_timeout(timeout)
         merged_params = self._merge_params(params)
 
-        async def _fn() -> Any:
+        async def _fn(proxy_kwargs: dict[str, Any]) -> Any:
             return await self._session.post(
                 url,
                 headers=headers,
@@ -313,6 +317,7 @@ class AsyncCurlHttpClient(AsyncPolicyBase):
                 timeout=resolved_timeout,
                 allow_redirects=allow_redirects,
                 verify=self._config.verify_tls,
+                **proxy_kwargs,
             )
 
         return await self._request(
@@ -352,7 +357,7 @@ class AsyncCurlHttpClient(AsyncPolicyBase):
         resolved_timeout = self._get_timeout(timeout)
         merged_params = self._merge_params(params)
 
-        async def _fn() -> Any:
+        async def _fn(proxy_kwargs: dict[str, Any]) -> Any:
             return await self._session.get(
                 url,
                 headers=headers,
@@ -361,6 +366,7 @@ class AsyncCurlHttpClient(AsyncPolicyBase):
                 allow_redirects=allow_redirects,
                 stream=True,
                 verify=self._config.verify_tls,
+                **proxy_kwargs,
             )
 
         return await self._request(

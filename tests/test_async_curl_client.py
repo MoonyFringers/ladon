@@ -559,7 +559,15 @@ async def test_proxy_pool_rotation() -> None:
         r1 = await c.get("http://example.com")
         r2 = await c.get("http://example.com")
 
+        sent = [
+            call.kwargs["proxies"] for call in c._session.get.await_args_list
+        ]
+
     assert r1.ok and r2.ok
+    assert sent == [
+        {"https": "http://proxy1:8080"},
+        {"https": "http://proxy2:8080"},
+    ]
 
 
 # ---------------------------------------------------------------------------
