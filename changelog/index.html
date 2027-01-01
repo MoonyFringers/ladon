@@ -2207,6 +2207,9 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
 <h2 id="unreleased"><a href="https://github.com/MoonyFringers/ladon/compare/v0.3.2...HEAD">Unreleased</a></h2>
 <h3 id="added">Added</h3>
 <ul>
+<li><strong><code>CrawlPlan.close(status=...)</code></strong> (ADR-017, #196) — ends the run of a plan
+  made with a context without executing it, as <code>cancelled</code> or <code>failed</code>, and
+  returns its <code>RunSnapshot</code>.</li>
 <li><strong>Leaf provenance</strong> (ADR-017, #198) — <code>current_leaf()</code> returns a <code>LeafContext</code>
   in the sink and the leaf callback: the run, the ref and its parent, and the
   root and leaf index. No signature changes.</li>
@@ -2278,6 +2281,17 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
 </ul>
 <h3 id="breaking-changes">Breaking changes</h3>
 <ul>
+<li><strong>A plan made with a context runs once</strong> (ADR-017, #196) — a second
+  <code>execute_plan*()</code> or <code>close()</code> raises <code>PlanAlreadyExecutedError</code>, a
+  <code>ValueError</code>, also for filtered plans and copies and after an execution that
+  raised. Plans made without a context stay reusable.</li>
+<li><strong>Executing a plan made with a context checks the plugin</strong> — another <code>name</code>
+  or <code>version</code> than in planning raises <code>ValueError</code>. Of the plan's own fields,
+  only <code>leaves</code> can still be changed; the others are those of the run.</li>
+<li><strong>A plan made with a context stays in its process</strong> — pickling it raises
+  <code>TypeError</code>, executing or closing it in a forked process raises <code>ValueError</code>,
+  and a deep copy cannot be executed. Plan without a context and pass <code>context=</code>
+  to the execution instead.</li>
 <li><strong>New <code>post()</code> parameter in the client protocols</strong> —
   <code>SyncHttpClientProtocol</code> and <code>AsyncHttpClientProtocol</code> have the optional
   keyword <code>idempotent</code>. A client of your own needs it to pass a type check.</li>
