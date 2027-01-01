@@ -8,7 +8,7 @@ The differences between the two async clients:
   - transport library and its exception types
   - timeout representation (``httpx.Timeout`` vs ``float | tuple``)
   - per-attempt client lifecycle (httpx creates a client per proxy; curl
-    mutates ``_session.proxies``) — encapsulated in ``_execute_attempt``
+    passes the proxy with each request) — encapsulated in ``_execute_attempt``
   - ``_build_meta`` field names (httpx uses ``str(r.url)`` and
     ``r.reason_phrase``; curl uses standard names) — ``AsyncHttpClient``
     overrides ``_build_meta``
