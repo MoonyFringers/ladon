@@ -2343,6 +2343,10 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
 </ul>
 <h3 id="fixed">Fixed</h3>
 <ul>
+<li><strong>Async curl proxy rotation under concurrency</strong> — <code>AsyncCurlHttpClient</code> now
+  passes the proxy chosen by the pool with each request instead of writing it
+  into the shared session, so concurrent requests no longer leave through
+  another request's proxy or report the wrong one to <code>mark_failure()</code> (#210).</li>
 <li><strong>Backend-agnostic adapter and runner typing</strong> — <code>Source</code>, <code>Expander</code>,
   <code>Sink</code>, their async counterparts, and runner signatures now accept either
   native or curl-cffi factory results under strict type checking.</li>
