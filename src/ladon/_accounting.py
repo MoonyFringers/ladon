@@ -20,6 +20,7 @@ from ladon.plugins.errors import (
 from ladon.run import (
     CrawlFailure,
     EmptyDiscovery,
+    LeafContext,
     LeafOutcome,
     LeafRejected,
     RootCounts,
@@ -121,8 +122,9 @@ class _Stops:
 class RootState(_Stops):
     """Accounting of one root, from its start to its end."""
 
-    def __init__(self, ref: object) -> None:
+    def __init__(self, ref: object, index: int = 0) -> None:
         self.ref = ref
+        self.index = index
         self.is_not_ready = False
         self.record: object | None = None
         self.expanded: int | None = None
@@ -181,6 +183,17 @@ class RootState(_Stops):
             selected = selected[:limit]
         self.selected = len(selected)
         return selected
+
+    def leaf_context(
+        self, run: RunIdentity, index: int, leaf: Leaf
+    ) -> LeafContext:
+        return LeafContext(
+            run=run,
+            ref=leaf.ref,
+            parent_ref=leaf.parent_ref,
+            root_index=self.index,
+            leaf_index=index,
+        )
 
     @property
     def closed(self) -> bool:
@@ -391,7 +404,7 @@ class RunState(_Stops):
         return tuple(self.refs) if self._discovery_completed else ()
 
     def start_root(self, ref: object) -> RootState:
-        root = RootState(ref)
+        root = RootState(ref, len(self.roots))
         self.roots.append(root)
         return root
 

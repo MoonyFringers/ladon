@@ -66,6 +66,7 @@ from ladon.run import (
     RunContext,
     RunIdentity,
     RunSnapshot,
+    bind_leaf,
     bind_run,
     make_identity,
     run_id_filter,
@@ -719,7 +720,7 @@ def run_crawl(
         RunState(plugin, identity, top_ref=top_ref) as run,
     ):
         root = run.start_root(top_ref)
-        _run_root(root, plugin, client, config, on_leaf)
+        _run_root(root, identity, plugin, client, config, on_leaf)
         if root.not_ready is not None:
             raise root.not_ready
         return run.result()
@@ -727,6 +728,7 @@ def run_crawl(
 
 def _run_root(
     root: RootState,
+    identity: RunIdentity,
     plugin: CrawlPlugin[Any, Any, LeafRecordT],
     client: SyncHttpClientProtocol,
     config: RunConfig,
@@ -744,6 +746,7 @@ def _run_root(
     if root.not_ready is None:
         _run_leaves(
             root,
+            identity,
             root.select(leaves, config.leaf_limit),
             plugin,
             client,
@@ -803,6 +806,7 @@ def _expand(
 
 def _run_leaves(
     root: RootState,
+    identity: RunIdentity,
     leaves: list[Leaf],
     plugin: CrawlPlugin[Any, Any, Any],
     client: SyncHttpClientProtocol,
@@ -848,7 +852,8 @@ def _run_leaves(
         root.admitted += 1
         try:
             try:
-                process(index, leaf)
+                with bind_leaf(root.leaf_context(identity, index, leaf)):
+                    process(index, leaf)
             except BaseException as exc:
                 root.leaf_escaped(exc)
                 if not isinstance(exc, Exception):
@@ -943,7 +948,7 @@ def run_plugin(
             log_empty_discovery(run)
         for top_ref in run.known_roots:
             root = run.start_root(top_ref)
-            _run_root(root, plugin, client, config, on_leaf)
+            _run_root(root, identity, plugin, client, config, on_leaf)
             root.release_not_ready()
         return run.plugin_result()
 
@@ -1093,6 +1098,7 @@ def execute_plan_sync(
         )
         _run_leaves(
             root,
+            identity,
             leaves,
             plugin,
             client,

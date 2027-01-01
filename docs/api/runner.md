@@ -55,6 +55,54 @@ Asyncio tasks and `asyncio.to_thread()` carry `current_run()` over. Work
 submitted to a thread pool does not do so reliably, so submit it under a copy of
 the context: `pool.submit(contextvars.copy_context().run, work)`.
 
+## Leaf provenance
+
+While the sink consumes a leaf and while `on_leaf` or `on_planned_leaf` handles
+its record, `current_leaf()` returns a `LeafContext`. It says which run, root
+and leaf the code is working on, so a store can keep that next to the data
+without a change to any signature. The sink and the callback of one leaf see
+the same object:
+
+```python
+from ladon import current_leaf
+
+
+class Store:
+    def __init__(self) -> None:
+        self.rows: dict[tuple[str, int, int, int], object] = {}
+
+    def save(self, record: object) -> None:
+        leaf = current_leaf()
+        assert leaf is not None  # called from a sink or a leaf callback
+        key = (
+            leaf.run.run_id,
+            leaf.run.attempt,
+            leaf.root_index,
+            leaf.leaf_index,
+        )
+        self.rows[key] = record
+```
+
+- `(root_index, leaf_index)` identifies a leaf only within one attempt of one
+  run. Match stored data on it together with `run.run_id`, and with
+  `run.attempt` when several attempts share a `run_id`. Never match on `ref`,
+  because refs may repeat.
+- `root_index` is the position of the root in discovery order, and 0 for
+  `run_crawl()`, `async_run_crawl()` and plan execution.
+- `leaf_index` is the zero-based position among the root's leaves after all
+  filters and `leaf_limit`. It is the `N` of `ref[N]` in `errors`.
+- `parent_ref` is the ref that produced `ref`. It is `None` for the leaves of
+  an executed plan.
+- `consume_ms` and `callback_ms` are `None` while the leaf runs.
+
+`current_leaf()` is `None` in discovery, expanders and `on_progress`, and
+outside a run. A run started from a sink or callback does not see the outer
+leaf. Planning without a context is not a run, so it leaves `current_leaf()`
+and `current_run()` as they were.
+
+The value is carried over like `current_run()`. A task that outlives the
+callback keeps the old value.
+
 ## Run record
 
 Every run that ends has a frozen `RunSnapshot`, called its run record. It says
@@ -317,6 +365,14 @@ typed plugin errors that determine runner recovery behaviour.
 ## current_run
 
 ::: ladon.run.current_run
+
+## LeafContext
+
+::: ladon.run.LeafContext
+
+## current_leaf
+
+::: ladon.run.current_leaf
 
 ## CrawlPlan
 
