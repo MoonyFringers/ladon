@@ -274,7 +274,10 @@ class TestMultiSourceSinkPredicates:
 
         assert data == b"long enough"
         assert resolved_source is source
-        assert Path(caught[0].filename).resolve() == Path(__file__).resolve()
+        # pytest.warns() records every category, e.g. a ResourceWarning
+        # from the garbage collector, so caught[0] may be unrelated.
+        [deprecation] = [w for w in caught if w.category is DeprecationWarning]
+        assert Path(deprecation.filename).resolve() == Path(__file__).resolve()
 
     def test_protocol_subclass_with_only_accepts_warns_and_resolves(
         self,
