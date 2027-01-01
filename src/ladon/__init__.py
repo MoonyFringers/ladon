@@ -58,6 +58,7 @@ from .run import (
     LeafContext,
     LeafOutcome,
     LeafRejected,
+    PlanAlreadyExecutedError,
     Quarantined,
     RootCounts,
     RootOutcome,
@@ -121,6 +122,7 @@ __all__ = [
     # Run identity
     "RunContext",
     "RunIdentity",
+    "PlanAlreadyExecutedError",
     "current_run",
     # Leaf provenance
     "LeafContext",

@@ -38,13 +38,15 @@ import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Any, Callable, Generic
+from typing import Any, Callable, Generic, Literal
 
 from typing_extensions import TypeVar
 
 from ladon._accounting import (
     FATAL_PLUGIN_ERRORS,
     Leaf,
+    Named,
+    PlanLifecycle,
     RootState,
     RunState,
 )
@@ -57,7 +59,6 @@ from ladon.plugins.errors import (
 )
 from ladon.plugins.protocol import CrawlPlugin
 from ladon.run import (
-    BoundRun,
     CrawlFailure,
     InputDataError,
     LeafOutcome,
@@ -66,6 +67,7 @@ from ladon.run import (
     RunContext,
     RunIdentity,
     RunSnapshot,
+    RunStatus,
     bind_leaf,
     bind_run,
     make_identity,
@@ -291,9 +293,18 @@ class CrawlPlan(Generic[LeafRefT]):
 
     ``errors`` has the same failures as strings. Reading it is deprecated.
 
-    ``context`` is set by planning with ``context=``. Such a plan executes
-    under the identity it was planned with. It cannot be set by hand:
-    execution rejects a plan whose ``context`` planning did not put there.
+    ``context`` is set by planning with ``context=``. Such a plan is the first
+    half of a run, which executing it or ``close()`` ends. This works once:
+    filtered plans and copies share the run, and a later call raises
+    :class:`~ladon.run.PlanAlreadyExecutedError`. Only ``leaves`` are taken
+    from the plan that is executed; its other fields describe the run and
+    changing them has no effect on it. Such a plan must be executed in the
+    process that planned it. It cannot be pickled, and a deep copy of it cannot
+    be executed. ``context`` cannot be set by hand: execution
+    rejects a plan whose ``context`` planning did not put there.
+
+    A plan without a context can be executed any number of times. Each time is
+    a run of its own.
 
     ``top_ref`` is the ref that was planned and ``expanded`` the number of
     leaves found, which the filters do not change. Both go into the run
@@ -308,7 +319,7 @@ class CrawlPlan(Generic[LeafRefT]):
     context: RunContext | None = field(default=None, kw_only=True)
     top_ref: object | None = field(default=None, hash=False, kw_only=True)
     expanded: int | None = field(default=None, kw_only=True)
-    _bound_run: BoundRun | None = field(
+    _lifecycle: PlanLifecycle | None = field(
         default=None, compare=False, repr=False, kw_only=True
     )
 
@@ -325,7 +336,7 @@ class CrawlPlan(Generic[LeafRefT]):
             context=self.context,
             top_ref=self.top_ref,
             expanded=self.expanded,
-            _bound_run=self._bound_run,
+            _lifecycle=self._lifecycle,
         )
 
     def limited_to(self, n: int) -> CrawlPlan[LeafRefT]:
@@ -352,36 +363,99 @@ class CrawlPlan(Generic[LeafRefT]):
             context=self.context,
             top_ref=self.top_ref,
             expanded=self.expanded,
-            _bound_run=self._bound_run,
+            _lifecycle=self._lifecycle,
         )
 
-    def identity_for(self, context: RunContext | None) -> RunIdentity:
-        """Internal: return the identity to execute this plan under.
+    def close(
+        self,
+        *,
+        status: Literal[
+            RunStatus.CANCELLED, RunStatus.FAILED, "cancelled", "failed"
+        ],
+    ) -> RunSnapshot:
+        """End the run of a plan made with a context, without executing it.
 
-        Raises ``ValueError`` if ``context`` conflicts with the plan, or the
-        plan's own ``context`` is not the one it was planned with.
+        Use ``cancelled`` if you no longer want the plan, and ``failed`` if
+        something outside Ladon went wrong. It also works for a plan made by
+        ``plan_crawl()``, and is not a coroutine.
+
+        Returns:
+            The run record, with no leaf selected.
+
+        Raises:
+            PlanAlreadyExecutedError: The plan, or one that shares its run, was
+                executed or closed before.
+            ValueError: The plan was made without a context, its ``context``
+                was changed after planning, ``status`` is another status, or
+                this is not the process that made the plan.
         """
-        bound = self._bound_run
+        lifecycle = self._open_lifecycle()
+        if lifecycle is None:
+            raise ValueError(
+                "only a CrawlPlan made with a context can be closed; without "
+                "one, no run has started"
+            )
+        if status not in (RunStatus.CANCELLED, RunStatus.FAILED):
+            raise ValueError(
+                f"status must be 'cancelled' or 'failed', got {status!r}"
+            )
+        # Nothing that can fail may follow the claim.
+        closed_as = RunStatus(status)
+        run = lifecycle.claim()
+        with bind_run(run.identity):
+            return run.close(closed_as)
+
+    def _open_lifecycle(self) -> PlanLifecycle | None:
+        """Return the lifecycle, after checking that its run can still end."""
+        lifecycle = self._lifecycle
         # By identity, not equality: two equal contexts without a run ID
         # still describe two different runs.
-        if self.context is not (None if bound is None else bound.context):
+        if self.context is not (
+            None if lifecycle is None else lifecycle.context
+        ):
             raise ValueError(
                 "CrawlPlan.context is not the context the plan was made "
                 "with; pass context= when planning instead of setting it"
             )
-        if bound is None:
+        if lifecycle is not None:
+            lifecycle.check_open()
+        return lifecycle
+
+    def check_executable(
+        self,
+        plugin: Named,
+        context: RunContext | None,
+    ) -> RunIdentity:
+        """Internal: return the identity to execute this plan under.
+
+        Raises ``ValueError`` if the plan cannot be executed with these
+        arguments. It changes nothing: ``claim_run()`` takes the claim.
+        """
+        lifecycle = self._open_lifecycle()
+        if lifecycle is None:
+            self.check_failures()
             return make_identity(context)
-        if context is not None and context is not bound.context:
+        if context is not None and context is not lifecycle.context:
             raise ValueError(
                 "context= differs from the context the plan was made with; "
                 "omit it to execute under the plan's own"
             )
-        return bound.identity
+        self.check_failures()
+        lifecycle.check_plugin(plugin)
+        return lifecycle.identity
 
-    @property
-    def run_started_at(self) -> datetime | None:
-        """Internal: when planning started the run, if it did."""
-        return None if self._bound_run is None else self._bound_run.started_at
+    def claim_run(
+        self,
+        plugin: Named,
+        identity: RunIdentity,
+    ) -> RunState:
+        """Internal: return the run that executes this plan.
+
+        It is the run that planning started, or else a new one.
+        """
+        if self._lifecycle is None:
+            return RunState(plugin, identity, top_ref=self.top_ref)
+        return self._lifecycle.claim()
 
     def check_failures(self) -> None:
         """Internal: raise ``ValueError`` if ``failures`` are not all branches."""
@@ -653,13 +727,15 @@ def build_plan(root: RootState, leaves: list[Leaf]) -> Any:
 
 
 def start_planned_root(run: RunState, plan: CrawlPlan[Any]) -> RootState:
-    """Internal: start the root of a run that executes ``plan``."""
+    """Internal: return the root of a run that executes ``plan``."""
+    # Planning with a context started the root already. Only the leaves come
+    # from the plan then.
+    if run.roots:
+        (root,) = run.roots
+        return root
     root = run.start_root(plan.top_ref)
     root.record = plan.record
-    # A plan changed by hand may hold more leaves than were found; then the
-    # number found is unknown.
-    if plan.expanded is None or len(plan.leaves) <= plan.expanded:
-        root.expanded = plan.expanded
+    root.expanded = plan.expanded
     root.carry_forward(*plan.carried_forward(run.started_at))
     return root
 
@@ -970,8 +1046,11 @@ def plan_crawl_sync(
 
     With ``context``, planning is the first half of a run: its identity is
     current during the traversal, and the returned plan carries it so that
-    execution reuses it, a generated ID included. Without ``context`` the
-    plan has no identity and :func:`~ladon.run.current_run` is left alone.
+    execution reuses it, a generated ID included. Such a plan runs once, with a
+    plugin of the same ``name`` and ``version``; if you do not execute it, end
+    its run with :meth:`CrawlPlan.close() <ladon.runner.CrawlPlan.close>`.
+    Without ``context`` the plan has no identity, can be executed repeatedly,
+    and :func:`~ladon.run.current_run` is left alone.
 
     If planning with a ``context`` raises, the run ends there and the exception
     carries its record in ``run_record``. Without one, the exception carries no
@@ -993,8 +1072,9 @@ def plan_crawl_sync(
         RunState(plugin, identity, top_ref=top_ref) as run,
     ):
         plan = _plan(run.start_root(top_ref), plugin, client)
-        bound = BoundRun(context, identity, run.started_at)
-        return replace(plan, context=context, _bound_run=bound)
+        return replace(
+            plan, context=context, _lifecycle=PlanLifecycle(context, run)
+        )
 
 
 def _plan(
@@ -1032,7 +1112,8 @@ def execute_plan_sync(
     """Run Phase 3 (leaf fetching) against an existing CrawlPlan.
 
     Args:
-        plan:        Plan produced by ``plan_crawl_sync()``.
+        plan:        Plan produced by ``plan_crawl_sync()``. One made with a
+                     context can be executed only once.
         plugin:      Crawl plugin whose sink consumes each leaf.
         client:      Configured synchronous HTTP client protocol implementation.
         config:      Run-level configuration (leaf_limit; async_concurrency ignored).
@@ -1073,22 +1154,23 @@ def execute_plan_sync(
                             plugin error propagates.
         BaseException:      KeyboardInterrupt and other fatal errors raised by
                             the Sink or ``on_planned_leaf`` propagate unchanged.
+        PlanAlreadyExecutedError: The plan was made with a context, and it or
+                            a plan that shares its run was executed or closed
+                            before. An execution that raised counts too.
         ValueError:         ``context`` is not the object the plan was made
                             with, ``plan.context`` was changed after
-                            planning, or ``plan.failures`` holds anything but
-                            isolated expansion failures. Raised before any
-                            leaf is processed.
+                            planning, ``plan.failures`` holds anything but
+                            isolated expansion failures, or the plan was made
+                            with a context by a plugin with another ``name`` or
+                            ``version``. Raised before any leaf is processed;
+                            the plan can still be executed.
+                            Also raised outside the process that
+                            planned with a context.
     """
-    identity = plan.identity_for(context)
-    plan.check_failures()
+    identity = plan.check_executable(plugin, context)
     with (
         bind_run(identity),
-        RunState(
-            plugin,
-            identity,
-            top_ref=plan.top_ref,
-            started_at=plan.run_started_at,
-        ) as run,
+        plan.claim_run(plugin, identity) as run,
     ):
         root = start_planned_root(run, plan)
         leaves = root.select(map(Leaf, plan.leaves), config.leaf_limit)

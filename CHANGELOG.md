@@ -11,6 +11,9 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`CrawlPlan.close(status=...)`** (ADR-017, #196) — ends the run of a plan
+  made with a context without executing it, as `cancelled` or `failed`, and
+  returns its `RunSnapshot`.
 - **Leaf provenance** (ADR-017, #198) — `current_leaf()` returns a `LeafContext`
   in the sink and the leaf callback: the run, the ref and its parent, and the
   root and leaf index. No signature changes.
@@ -82,6 +85,17 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Breaking changes
 
+- **A plan made with a context runs once** (ADR-017, #196) — a second
+  `execute_plan*()` or `close()` raises `PlanAlreadyExecutedError`, a
+  `ValueError`, also for filtered plans and copies and after an execution that
+  raised. Plans made without a context stay reusable.
+- **Executing a plan made with a context checks the plugin** — another `name`
+  or `version` than in planning raises `ValueError`. Of the plan's own fields,
+  only `leaves` can still be changed; the others are those of the run.
+- **A plan made with a context stays in its process** — pickling it raises
+  `TypeError`, executing or closing it in a forked process raises `ValueError`,
+  and a deep copy cannot be executed. Plan without a context and pass `context=`
+  to the execution instead.
 - **New `post()` parameter in the client protocols** —
   `SyncHttpClientProtocol` and `AsyncHttpClientProtocol` have the optional
   keyword `idempotent`. A client of your own needs it to pass a type check.

@@ -6,10 +6,19 @@ per root. Neither counts by itself. See ADR-017, parts 7, 8 and 11.
 
 from __future__ import annotations
 
+import os
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol, cast
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Literal,
+    NamedTuple,
+    NoReturn,
+    Protocol,
+    cast,
+)
 
 from ladon.plugins.errors import (
     AssetDownloadError,
@@ -23,9 +32,11 @@ from ladon.run import (
     LeafContext,
     LeafOutcome,
     LeafRejected,
+    PlanAlreadyExecutedError,
     RootCounts,
     RootOutcome,
     RootStatus,
+    RunContext,
     RunIdentity,
     RunSnapshot,
     RunStatus,
@@ -104,12 +115,25 @@ class _Stops:
 
     ``fatal`` and ``interruption`` stop the whole run, because the runner
     raises them once the leaves already admitted have finished. ``not_ready``
-    only stops the root.
+    only stops the root. ``closed_as`` is the status given to
+    ``CrawlPlan.close()``.
     """
 
     fatal: Exception | None = None
     interruption: BaseException | None = None
     not_ready: ExpansionNotReadyError | None = None
+    closed_as: RunStatus | None = None
+
+    @property
+    def is_fatal(self) -> bool:
+        return self.fatal is not None or self.closed_as is RunStatus.FAILED
+
+    @property
+    def is_cancelled(self) -> bool:
+        return (
+            self.interruption is not None
+            or self.closed_as is RunStatus.CANCELLED
+        )
 
     def stopped_by(self, exc: BaseException) -> None:
         if not isinstance(exc, Exception):
@@ -182,6 +206,10 @@ class RootState(_Stops):
         if limit > 0:
             selected = selected[:limit]
         self.selected = len(selected)
+        # A plan changed by hand may hold more leaves than were found; then the
+        # number found is unknown.
+        if self.expanded is not None and self.selected > self.expanded:
+            self.expanded = None
         return selected
 
     def leaf_context(
@@ -288,8 +316,8 @@ class RootState(_Stops):
         return RootStatus(
             status_of(
                 self.outcomes,
-                fatal=self.fatal is not None,
-                cancelled=self.interruption is not None,
+                fatal=self.is_fatal,
+                cancelled=self.is_cancelled,
                 roots_not_ready=int(self.is_not_ready),
                 branch_failures=self.branch_failures,
             ).value
@@ -317,11 +345,22 @@ class RootState(_Stops):
         )
 
 
-class _Named(Protocol):
+class Named(Protocol):
     """What a sync and an async plugin share that ``RunState`` reads."""
 
     @property
     def name(self) -> str: ...
+
+
+def plugin_metadata(plugin: Named) -> tuple[str, str | None]:
+    """Return a plugin's name and its optional version."""
+    name = plugin.name
+    # A version that cannot be read must not stop a run.
+    try:
+        version = getattr(plugin, "version", None)
+        return name, None if version is None else str(version)
+    except Exception:
+        return name, None
 
 
 class RunState(_Stops):
@@ -333,23 +372,16 @@ class RunState(_Stops):
 
     def __init__(
         self,
-        plugin: _Named,
+        plugin: Named,
         identity: RunIdentity,
         *,
         top_ref: object | None = None,
-        started_at: datetime | None = None,
     ) -> None:
         # First: a plugin's ``name`` and ``version`` may be slow properties.
-        self.started_at = started_at or datetime.now(UTC)
+        self.started_at = datetime.now(UTC)
         self.identity = identity
-        self.name = plugin.name
+        self.name, self.version = plugin_metadata(plugin)
         self.top_ref = top_ref
-        # Optional metadata: a version that cannot be read must not stop a run.
-        try:
-            version = getattr(plugin, "version", None)
-            self.version = None if version is None else str(version)
-        except Exception:
-            self.version = None
         self.refs: list[object] = []
         self.roots: list[RootState] = []
         self.intentional_empty: EmptyDiscovery | None = None
@@ -410,6 +442,11 @@ class RunState(_Stops):
 
     # -- the end -----------------------------------------------------------
 
+    def close(self, status: RunStatus) -> RunSnapshot:
+        """End a planned run without executing it."""
+        self.roots[-1].closed_as = status
+        return self.record()
+
     def record(self) -> RunSnapshot:
         """Return the terminal record. Call it once, when the run ends."""
         # Here because of the import cycle.
@@ -459,8 +496,8 @@ class RunState(_Stops):
             cancel_honoured=False,
             status=status_of(
                 outcomes,
-                fatal=any(stop.fatal is not None for stop in stops),
-                cancelled=interrupted,
+                fatal=any(stop.is_fatal for stop in stops),
+                cancelled=any(stop.is_cancelled for stop in stops),
                 discovery=discovery,
                 roots_started=len(roots),
                 roots_not_ready=roots_not_ready,
@@ -510,4 +547,67 @@ class RunState(_Stops):
                 )
             )
             for index, ref in enumerate(self.known_roots)
+        )
+
+
+class PlanLifecycle:
+    """The one run of a plan made with a context.
+
+    The plan and all plans derived from it share this object. Planning started
+    ``run``, and whoever gets the claim ends it.
+    """
+
+    def __init__(self, context: RunContext, run: RunState) -> None:
+        self.context = context
+        self.identity = run.identity
+        self._planned_by = (run.name, run.version)
+        self._pid = os.getpid()
+        # Holds the run until it is claimed. list.pop() is atomic, also without
+        # the GIL, so only one of several threads gets it. No other reference
+        # to the run is kept: after a fatal error it holds the traceback, and
+        # so the plugin and the client.
+        self._claim = [run]
+
+    def check_open(self) -> None:
+        # A forked process has its own copy of the claim.
+        if os.getpid() != self._pid:
+            raise ValueError(
+                "a CrawlPlan made with a context can only be executed or "
+                "closed in the process that planned it; plan without a "
+                "context and pass context= to the execution"
+            )
+        if not self._claim:
+            raise self._already_executed()
+
+    def claim(self) -> RunState:
+        """Return the run to the first caller, and raise for every other."""
+        try:
+            return self._claim.pop()
+        except IndexError:
+            raise self._already_executed() from None
+
+    def _already_executed(self) -> PlanAlreadyExecutedError:
+        return PlanAlreadyExecutedError(
+            f"run {self.identity.run_id!r} of this CrawlPlan was already "
+            "executed or closed; a plan made with a context runs once"
+        )
+
+    def check_plugin(self, plugin: Named) -> None:
+        given = plugin_metadata(plugin)
+        if given != self._planned_by:
+            raise ValueError(
+                "the plan was made by another plugin: planned with (name, "
+                f"version) {self._planned_by!r}, executed with {given!r}"
+            )
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> PlanLifecycle:
+        # For dataclasses.asdict(). A deep copy of a plan has another context
+        # object, so execution refuses it.
+        return self
+
+    def __reduce__(self) -> NoReturn:
+        raise TypeError(
+            "a CrawlPlan made with a context cannot be pickled, because its "
+            "run can only be executed once; plan without context= and pass "
+            "the context when executing"
         )
