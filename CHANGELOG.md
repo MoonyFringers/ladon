@@ -11,6 +11,9 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Leaf provenance** (ADR-017, #198) — `current_leaf()` returns a `LeafContext`
+  in the sink and the leaf callback: the run, the ref and its parent, and the
+  root and leaf index. No signature changes.
 - **Retry for idempotent POST requests** (#199) — `post(idempotent=True)`, or
   `HttpClientConfig.idempotent_post`, retries a POST like a GET. It is off by
   default. A file or an iterator as `data` is then refused with `ValueError`.

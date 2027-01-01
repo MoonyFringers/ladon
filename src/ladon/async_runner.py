@@ -57,6 +57,8 @@ from ladon.run import (
     BoundRun,
     Quarantined,
     RunContext,
+    RunIdentity,
+    bind_leaf,
     bind_run,
     make_identity,
     run_id_filter,
@@ -146,7 +148,7 @@ async def async_run_crawl(
         RunState(plugin, identity, top_ref=top_ref) as run,
     ):
         root = run.start_root(top_ref)
-        await _run_root(root, plugin, client, config, on_leaf)
+        await _run_root(root, identity, plugin, client, config, on_leaf)
         if root.not_ready is not None:
             raise root.not_ready
         return run.result()
@@ -154,6 +156,7 @@ async def async_run_crawl(
 
 async def _run_root(
     root: RootState,
+    identity: RunIdentity,
     plugin: AsyncCrawlPlugin[Any, Any, AsyncLeafRecordT],
     client: AsyncHttpClientProtocol,
     config: RunConfig,
@@ -171,6 +174,7 @@ async def _run_root(
     if root.not_ready is None:
         await _run_leaves(
             root,
+            identity,
             root.select(leaves, config.leaf_limit),
             plugin,
             client,
@@ -228,6 +232,7 @@ async def _expand(
 
 async def _run_leaves(
     root: RootState,
+    identity: RunIdentity,
     leaves: list[Leaf],
     plugin: AsyncCrawlPlugin[Any, Any, Any],
     client: AsyncHttpClientProtocol,
@@ -277,7 +282,8 @@ async def _run_leaves(
     async def admitted(index: int, leaf: Leaf) -> None:
         nonlocal done
         try:
-            await process(index, leaf)
+            with bind_leaf(root.leaf_context(identity, index, leaf)):
+                await process(index, leaf)
         except BaseException as exc:
             root.leaf_escaped(exc)
             if not isinstance(exc, Exception):
@@ -378,7 +384,7 @@ async def async_run_plugin(
             log_empty_discovery(run)
         for top_ref in run.known_roots:
             root = run.start_root(top_ref)
-            await _run_root(root, plugin, client, config, on_leaf)
+            await _run_root(root, identity, plugin, client, config, on_leaf)
             root.release_not_ready()
         return run.plugin_result()
 
@@ -548,6 +554,7 @@ async def execute_plan(
         )
         await _run_leaves(
             root,
+            identity,
             leaves,
             plugin,
             client,

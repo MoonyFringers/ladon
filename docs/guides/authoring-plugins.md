@@ -229,6 +229,8 @@ client.close()
 returned root in source order. Its `PluginRunResult.results` preserves each
 root's `RunResult`; `leaf_limit` applies per root. Use `run_crawl(top_ref, ...)`
 when your application deliberately owns discovery or has one known root.
+Inside `on_leaf`, `current_leaf()` says which run, root and leaf the record
+belongs to; see [Leaf provenance](../api/runner.md#leaf-provenance).
 Check `result.run_record.status` to see how the run ended: a discovery error is
 returned, not raised, and so is a root that is not ready. A fatal error is
 raised, with the same record in its `run_record` attribute.

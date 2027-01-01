@@ -22,6 +22,7 @@ __all__ = [
     "CrawlFailure",
     "EmptyDiscovery",
     "InputDataError",
+    "LeafContext",
     "LeafOutcome",
     "LeafRejected",
     "Quarantined",
@@ -32,6 +33,7 @@ __all__ = [
     "RunIdentity",
     "RunSnapshot",
     "RunStatus",
+    "current_leaf",
     "current_run",
     "exit_code_for",
 ]
@@ -114,6 +116,38 @@ class RunIdentity:
         object.__setattr__(self, "labels", _Labels(self.labels))
 
 
+@dataclass(frozen=True, kw_only=True)
+class LeafContext:
+    """The leaf being processed, as returned by :func:`current_leaf`.
+
+    ``(root_index, leaf_index)`` identifies a leaf only within one attempt of
+    one run. To match stored data to a leaf, use it together with
+    ``run.run_id``, and with ``run.attempt`` when several attempts share a
+    ``run_id``. Never use ``ref``, because refs may repeat.
+
+    Attributes:
+        run: Identity of the run.
+        ref: The leaf ref passed to the sink.
+        parent_ref: The ref that produced ``ref``: the top ref for first-level
+            children, ``None`` for leaves of an executed plan.
+        root_index: Position of the root in discovery order, from 0. It is 0
+            for a single-root crawl and for plan execution.
+        leaf_index: Position among the root's leaves left after all filters
+            and limits, from 0. It is the ``N`` of ``ref[N]`` in ``errors``.
+        consume_ms: Duration of the consume, ``None`` while the leaf runs.
+        callback_ms: Duration of the callback, ``None`` while the leaf runs.
+    """
+
+    run: RunIdentity
+    # Refs are usually unhashable, which must not make a context unhashable.
+    ref: object = field(hash=False)
+    parent_ref: object | None = field(hash=False)
+    root_index: int
+    leaf_index: int
+    consume_ms: float | None = None
+    callback_ms: float | None = None
+
+
 @dataclass(frozen=True)
 class BoundRun:
     """Internal: a context together with the identity made from it."""
@@ -123,8 +157,9 @@ class BoundRun:
     started_at: datetime
 
 
-_current_run: ContextVar[RunIdentity | None] = ContextVar(
-    "ladon_current_run", default=None
+# One variable for both, so that run and leaf can never disagree.
+_current: ContextVar[tuple[RunIdentity | None, LeafContext | None]] = (
+    ContextVar("ladon_current", default=(None, None))
 )
 
 
@@ -135,7 +170,25 @@ def current_run() -> RunIdentity | None:
     submitted to a thread pool does not do so reliably, so submit it under a
     copy of the context: ``pool.submit(contextvars.copy_context().run, work)``.
     """
-    return _current_run.get()
+    return _current.get()[0]
+
+
+def current_leaf() -> LeafContext | None:
+    """Return the leaf this code is working on, or ``None``.
+
+    It is set while the sink consumes a leaf and while the callback handles its
+    record, and both see the same object. It is ``None`` in discovery,
+    expanders and ``on_progress``, and outside a run. A run started from a
+    sink or callback does not see the outer leaf, but planning without a
+    context is not a run, so the outer leaf stays visible there. When the value
+    is not ``None``, its ``run`` is :func:`current_run`.
+
+    Asyncio tasks and ``asyncio.to_thread()`` carry the value over. Work
+    submitted to a thread pool does not do so reliably, so submit it under a
+    copy of the context: ``pool.submit(contextvars.copy_context().run, work)``.
+    A task that outlives the callback keeps the old value.
+    """
+    return _current.get()[1]
 
 
 def make_identity(context: RunContext | None) -> RunIdentity:
@@ -156,21 +209,27 @@ def make_identity(context: RunContext | None) -> RunIdentity:
 # Not @contextmanager: it assigns exc.__traceback__ on the way out, which turns
 # a frozen-dataclass exception from the adapter into FrozenInstanceError.
 class _Binding:
-    def __init__(self, identity: RunIdentity) -> None:
-        self._identity = identity
+    def __init__(self, run: RunIdentity, leaf: LeafContext | None) -> None:
+        self._value = (run, leaf)
 
     def __enter__(self) -> None:
-        self._token: Token[RunIdentity | None] = _current_run.set(
-            self._identity
+        self._token: Token[tuple[RunIdentity | None, LeafContext | None]] = (
+            _current.set(self._value)
         )
 
     def __exit__(self, *exc_info: object) -> None:
-        _current_run.reset(self._token)
+        _current.reset(self._token)
 
 
 def bind_run(identity: RunIdentity) -> _Binding:
     """Internal: make ``identity`` the current run inside the block."""
-    return _Binding(identity)
+    # No leaf: a run started inside a leaf must not pass it on as its own.
+    return _Binding(identity, None)
+
+
+def bind_leaf(leaf: LeafContext) -> _Binding:
+    """Internal: make ``leaf`` the current leaf inside the block."""
+    return _Binding(leaf.run, leaf)
 
 
 class _RunIdFilter(logging.Filter):

@@ -55,6 +55,7 @@ from .run import (
     CrawlFailure,
     EmptyDiscovery,
     InputDataError,
+    LeafContext,
     LeafOutcome,
     LeafRejected,
     Quarantined,
@@ -65,6 +66,7 @@ from .run import (
     RunIdentity,
     RunSnapshot,
     RunStatus,
+    current_leaf,
     current_run,
     exit_code_for,
 )
@@ -120,6 +122,9 @@ __all__ = [
     "RunContext",
     "RunIdentity",
     "current_run",
+    # Leaf provenance
+    "LeafContext",
+    "current_leaf",
     # Run record and discovery
     "RunSnapshot",
     "RunStatus",
