@@ -47,9 +47,39 @@ Runner log records carry the same ID in their `run_id` attribute.
 A plan made with a context, by `plan_crawl_sync()` or `plan_crawl()`, is
 executed under the identity it was planned with, even when its ID was
 generated. Omit `context=` when executing it: any other context object, even
-an equal one, raises `ValueError`. Execute such a plan once: a second
-execution would reuse the same run ID. A plan made without a context starts a
+an equal one, raises `ValueError`. A plan made without a context starts a
 fresh run each time it is executed.
+
+A plan made with a context runs once. `excluding()`, `limited_to()`,
+`copy.copy()` and `dataclasses.replace()` give plans that share the run, so only
+one of them can be executed. A later attempt raises `PlanAlreadyExecutedError`,
+a `ValueError`, even if the execution raised; a plan whose `context` was changed
+by hand is refused with a plain `ValueError` first. A call that is refused for
+another reason does not count. In detail:
+
+- The plugin that executes the plan must have the same `name` and `version` as
+  the one that planned it, otherwise `ValueError` is raised. It may be a new
+  instance.
+- Only `leaves` are taken from the plan that is executed. Changing its
+  `failures`, `top_ref`, `expanded` or `record` does not change the run.
+  `failures` are still checked: a plan with one that is not an isolated branch
+  failure is refused.
+- The plan must be executed or closed in the process that planned it; a forked
+  process gets `ValueError`. It cannot be pickled, and a deep copy cannot be
+  executed. To execute a plan in another process, plan without a context and
+  pass `context=` to the execution.
+
+If you decide not to execute such a plan, end its run with `close()`. It takes
+the status `cancelled` or `failed` and returns the run record. It is an ordinary
+method for plans made by `plan_crawl()` too:
+
+```python
+plan = plan_crawl_sync(ref, plugin, client, context=RunContext())
+if plan.leaves:
+    record = execute_plan_sync(plan, plugin, client, RunConfig()).run_record
+else:
+    record = plan.close(status="cancelled")
+```
 
 Asyncio tasks and `asyncio.to_thread()` carry `current_run()` over. Work
 submitted to a thread pool does not do so reliably, so submit it under a copy of
@@ -118,9 +148,9 @@ and finish times, root and leaf counts, `failures` and `status`.
   included, unless the exception does not allow new attributes. When runs are
   nested, the outer run's record replaces the inner one's.
 - Planning with a context is the first half of a run. If it raises, the run
-  ends there and the exception has the record; otherwise execution returns it,
-  with the time planning started as `started_at`. Planning without a context is
-  not a run and never has a record.
+  ends there and the exception has the record; otherwise execution or
+  `CrawlPlan.close()` returns it, with the time planning started as
+  `started_at`. Planning without a context is not a run and never has a record.
 
 ```python
 try:
@@ -163,7 +193,8 @@ finish, or for a plan made by hand that does not set it.
 
 After a `KeyboardInterrupt`, a cancellation or another non-`Exception` error,
 `accounting_complete` is `False`: leaves already admitted to the sink may have
-no outcome, so the counts are lower bounds.
+no outcome, so the counts are lower bounds. A plan ended with
+`close(status="cancelled")` was not interrupted: its accounting is complete.
 
 ### Status
 
@@ -173,8 +204,8 @@ The first matching row applies, to the run and to each root in
 
 | `status` | Condition |
 |---|---|
-| `failed` | A fatal error stopped the run |
-| `cancelled` | The run was interrupted |
+| `failed` | A fatal error stopped the run, or its plan was closed as `failed` |
+| `cancelled` | The run was interrupted, or its plan was closed as `cancelled` |
 | `discovery_failed`, `discovery_empty` | See [Discovery outcomes](#discovery-outcomes) |
 | `failed` | Leaves were attempted, all of them failed, and no root was not ready |
 | `not_ready` | No started root was ready, and no leaf was committed or quarantined |
@@ -366,6 +397,10 @@ typed plugin errors that determine runner recovery behaviour.
 
 ::: ladon.run.current_run
 
+## PlanAlreadyExecutedError
+
+::: ladon.run.PlanAlreadyExecutedError
+
 ## LeafContext
 
 ::: ladon.run.LeafContext
@@ -377,6 +412,10 @@ typed plugin errors that determine runner recovery behaviour.
 ## CrawlPlan
 
 ::: ladon.runner.CrawlPlan
+    options:
+      filters:
+        - "!^_"
+        - "!^(check_executable|claim_run|check_failures|carried_forward)$"
 
 ## CrawlFailure
 

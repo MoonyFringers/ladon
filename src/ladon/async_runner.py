@@ -43,6 +43,7 @@ from typing_extensions import TypeVar
 from ladon._accounting import (
     FATAL_PLUGIN_ERRORS,
     Leaf,
+    PlanLifecycle,
     RootState,
     RunState,
 )
@@ -54,7 +55,6 @@ from ladon.plugins.errors import (
     PartialExpansionError,
 )
 from ladon.run import (
-    BoundRun,
     Quarantined,
     RunContext,
     RunIdentity,
@@ -407,8 +407,11 @@ async def plan_crawl(
 
     With ``context``, planning is the first half of a run: its identity is
     current during the traversal, and the returned plan carries it so that
-    execution reuses it, a generated ID included. Without ``context`` the
-    plan has no identity and :func:`~ladon.run.current_run` is left alone.
+    execution reuses it, a generated ID included. Such a plan runs once, with a
+    plugin of the same ``name`` and ``version``; if you do not execute it, end
+    its run with :meth:`CrawlPlan.close() <ladon.runner.CrawlPlan.close>`.
+    Without ``context`` the plan has no identity, can be executed repeatedly,
+    and :func:`~ladon.run.current_run` is left alone.
 
     If planning with a ``context`` raises, the run ends there and the exception
     carries its record in ``run_record``. Without one, the exception carries no
@@ -430,8 +433,9 @@ async def plan_crawl(
         RunState(plugin, identity, top_ref=top_ref) as run,
     ):
         plan = await _plan(run.start_root(top_ref), plugin, client)
-        bound = BoundRun(context, identity, run.started_at)
-        return replace(plan, context=context, _bound_run=bound)
+        return replace(
+            plan, context=context, _lifecycle=PlanLifecycle(context, run)
+        )
 
 
 async def _plan(
@@ -470,7 +474,8 @@ async def execute_plan(
     """Run Phase 3 (leaf fetching) asynchronously against an existing CrawlPlan.
 
     Args:
-        plan:        Plan produced by ``plan_crawl()``.
+        plan:        Plan produced by ``plan_crawl()``. One made with a
+                     context can be executed only once.
         plugin:      Async crawl plugin whose sink consumes each leaf.
         client:      Configured asynchronous HTTP client protocol implementation.
         config:      Run-level configuration (leaf_limit, async_concurrency).
@@ -521,14 +526,21 @@ async def execute_plan(
                                 or an ``on_progress`` callback, was cancelled.
         BaseException:          Other fatal BaseException subclasses raised
                                 by a leaf task propagate unchanged.
+        PlanAlreadyExecutedError: The plan was made with a context, and it or
+                                a plan that shares its run was executed or
+                                closed before. An execution that raised counts
+                                too.
         ValueError:             ``context`` is not the object the plan was made
                                 with, ``plan.context`` was changed after
-                                planning, or ``plan.failures`` holds anything
-                                but isolated expansion failures. Raised before
-                                any leaf is processed.
+                                planning, ``plan.failures`` holds anything
+                                but isolated expansion failures, or the plan
+                                was made with a context by a plugin with another
+                                ``name`` or ``version``. Raised before any leaf
+                                is processed; the plan can still be executed.
+                                Also raised outside the process that
+                                planned with a context.
     """
-    identity = plan.identity_for(context)
-    plan.check_failures()
+    identity = plan.check_executable(plugin, context)
     if on_progress is not None and (
         inspect.iscoroutinefunction(on_progress)
         or inspect.iscoroutinefunction(type(on_progress).__call__)
@@ -539,12 +551,7 @@ async def execute_plan(
         )
     with (
         bind_run(identity),
-        RunState(
-            plugin,
-            identity,
-            top_ref=plan.top_ref,
-            started_at=plan.run_started_at,
-        ) as run,
+        plan.claim_run(plugin, identity) as run,
     ):
         root = start_planned_root(run, plan)
         leaves = root.select(map(Leaf, plan.leaves), config.leaf_limit)

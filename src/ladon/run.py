@@ -25,6 +25,7 @@ __all__ = [
     "LeafContext",
     "LeafOutcome",
     "LeafRejected",
+    "PlanAlreadyExecutedError",
     "Quarantined",
     "RootCounts",
     "RootOutcome",
@@ -148,15 +149,6 @@ class LeafContext:
     callback_ms: float | None = None
 
 
-@dataclass(frozen=True)
-class BoundRun:
-    """Internal: a context together with the identity made from it."""
-
-    context: RunContext
-    identity: RunIdentity
-    started_at: datetime
-
-
 # One variable for both, so that run and leaf can never disagree.
 _current: ContextVar[tuple[RunIdentity | None, LeafContext | None]] = (
     ContextVar("ladon_current", default=(None, None))
@@ -271,6 +263,15 @@ class InputDataError(Exception):
         # Only when given: None would hide a subclass's class attribute.
         if retryable is not None:
             self.retryable = retryable
+
+
+class PlanAlreadyExecutedError(ValueError):
+    """A plan made with a context was executed or closed before.
+
+    Such a plan is one run, and a run can end only once. Plans derived from it
+    by filtering or copying belong to the same run. Nothing was executed by the
+    call that raised this.
+    """
 
 
 class LeafRejected(Exception):
