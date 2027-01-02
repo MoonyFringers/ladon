@@ -1,4 +1,4 @@
-"""Run telemetry: who a run is, and what failed in it.
+"""Run telemetry: who a run is, what happens in it, and how it ended.
 
 See ADR-017. This module imports nothing from the runners or plugins, so
 either side can depend on it.
@@ -7,6 +7,8 @@ either side can depend on it.
 from __future__ import annotations
 
 import asyncio
+import functools
+import inspect
 import logging
 import uuid
 from collections.abc import Iterator, Mapping
@@ -14,25 +16,39 @@ from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Generic, Literal, cast
+from typing import Generic, Literal, Protocol, cast
 
 from typing_extensions import TypeVar
 
 __all__ = [
     "CrawlFailure",
+    "DiscoveryCompletedEvent",
+    "DiscoveryFailedEvent",
     "EmptyDiscovery",
+    "FailureEvent",
     "InputDataError",
     "LeafContext",
+    "LeafFinishedEvent",
     "LeafOutcome",
+    "LeafPhaseStartedEvent",
     "LeafRejected",
     "PlanAlreadyExecutedError",
+    "PlanningCompletedEvent",
+    "ProgressEvent",
     "Quarantined",
     "RootCounts",
+    "RootFinishedEvent",
     "RootOutcome",
+    "RootStartedEvent",
     "RootStatus",
     "RunContext",
+    "RunCounts",
+    "RunEvent",
+    "RunFinishedEvent",
     "RunIdentity",
+    "RunObserver",
     "RunSnapshot",
+    "RunStartedEvent",
     "RunStatus",
     "current_leaf",
     "current_run",
@@ -63,6 +79,16 @@ class _Labels(Mapping[str, str]):
         return repr(self._data)
 
 
+def is_async_callable(function: object) -> bool:
+    """Internal: whether calling ``function`` only makes a coroutine."""
+    # A partial hides the ``__call__()`` of the object it wraps.
+    while isinstance(function, functools.partial):
+        function = cast("functools.partial[object]", function).func
+    return inspect.iscoroutinefunction(function) or inspect.iscoroutinefunction(
+        type(function).__call__
+    )
+
+
 @dataclass(frozen=True)
 class RunContext:
     """Caller-supplied description of a run, passed as ``context=``.
@@ -71,10 +97,13 @@ class RunContext:
     or leave it ``None`` to have a UUIDv4 string generated.
     ``parent_run_id`` links related runs and ``attempt`` counts from 1.
     ``labels`` are copied into a read-only mapping and treated as opaque.
+    ``observer`` receives the events of the run, see :class:`RunObserver`. It
+    is not part of the :class:`RunIdentity`.
 
     Raises:
         ValueError: ``run_id`` is empty, or ``attempt`` is below 1.
-        TypeError:  ``attempt`` is not an ``int``, or is a ``bool``.
+        TypeError:  ``attempt`` is not an ``int``, or is a ``bool``, or the
+            observer's ``on_event`` is async.
     """
 
     run_id: str | None = None
@@ -83,6 +112,7 @@ class RunContext:
     labels: Mapping[str, str] = field(
         default_factory=dict[str, str], hash=False
     )
+    observer: RunObserver | None = field(default=None, hash=False)
 
     def __post_init__(self) -> None:
         # resolve_multi() reads an empty ID as "none given", so accepting one
@@ -96,6 +126,14 @@ class RunContext:
             )
         if attempt < 1:
             raise ValueError(f"attempt must be >= 1, got {attempt}")
+        # Its coroutines would never be awaited, and every event lost.
+        if self.observer is not None and is_async_callable(
+            self.observer.on_event
+        ):
+            raise TypeError(
+                "observer.on_event must be a synchronous callable; async "
+                "callables are not supported"
+            )
         object.__setattr__(self, "labels", _Labels(self.labels))
 
 
@@ -135,8 +173,10 @@ class LeafContext:
             for a single-root crawl and for plan execution.
         leaf_index: Position among the root's leaves left after all filters
             and limits, from 0. It is the ``N`` of ``ref[N]`` in ``errors``.
-        consume_ms: Duration of the consume, ``None`` while the leaf runs.
-        callback_ms: Duration of the callback, ``None`` while the leaf runs.
+        consume_ms: Duration of the consume. Set only in the ``ctx`` of a
+            :class:`LeafFinishedEvent`.
+        callback_ms: Duration of the callback. Set only there, and ``None`` if
+            the callback was not called.
     """
 
     run: RunIdentity
@@ -170,10 +210,10 @@ def current_leaf() -> LeafContext | None:
 
     It is set while the sink consumes a leaf and while the callback handles its
     record, and both see the same object. It is ``None`` in discovery,
-    expanders and ``on_progress``, and outside a run. A run started from a
-    sink or callback does not see the outer leaf, but planning without a
-    context is not a run, so the outer leaf stays visible there. When the value
-    is not ``None``, its ``run`` is :func:`current_run`.
+    expanders, ``on_progress`` and the observer, and outside a run. A run
+    started from a sink or callback does not see the outer leaf, but planning
+    without a context is not a run, so the outer leaf stays visible there. When
+    the value is not ``None``, its ``run`` is :func:`current_run`.
 
     Asyncio tasks and ``asyncio.to_thread()`` carry the value over. Work
     submitted to a thread pool does not do so reliably, so submit it under a
@@ -500,7 +540,8 @@ class RunSnapshot:
         branch_failures: Branches skipped because an expander failed.
         failures: Every failure, in the order in which they were caught. A
             fatal error is included.
-        observer_errors: Always 0 in this version.
+        observer_errors: How often the observer raised an ``Exception`` before
+            this record was sent to it.
         cancel_honoured: Always ``False`` in this version.
         status: How the run ended.
         accounting_complete: ``False`` when a ``KeyboardInterrupt``, a
@@ -545,6 +586,215 @@ class RunSnapshot:
         object.__setattr__(self, "labels", _Labels(self.labels))
 
 
+@dataclass(frozen=True, kw_only=True)
+class RunCounts:
+    """What a run has counted so far, as found in :class:`ProgressEvent`.
+
+    The fields have the meaning they have in :class:`RunSnapshot` and never go
+    down, but ``expanded`` may become ``None``. ``roots_not_ready`` counts only
+    roots that have finished, and ``roots_skipped`` is 0 until the run ends.
+    """
+
+    discovered: int
+    roots_started: int
+    roots_not_ready: int
+    roots_skipped: int
+    expanded: int | None
+    selected: int
+    committed: int
+    failed: int
+    callback_failed: int
+    rejected: int
+    quarantined: int
+    deferred: int
+    skipped: int
+    consumed: int
+    branch_failures: int
+    observer_errors: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class _EventHeader:
+    schema: Literal["ladon.run/1"] = field(default="ladon.run/1", init=False)
+    run_id: str
+    seq: int
+    emitted_at: datetime
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunStartedEvent(_EventHeader):
+    """A run has started. The fields are those of :class:`RunSnapshot`."""
+
+    type: Literal["run_started"] = field(default="run_started", init=False)
+    identity: RunIdentity
+    plugin_name: str
+    adapter_version: str | None
+    ladon_version: str
+    top_ref: object | None = field(hash=False)
+    started_at: datetime
+
+
+@dataclass(frozen=True, kw_only=True)
+class DiscoveryCompletedEvent(_EventHeader):
+    """All refs of a plugin run were read; ``roots`` is their number.
+
+    ``reason`` is that of the :class:`EmptyDiscovery`, otherwise ``None``.
+    """
+
+    type: Literal["discovery_completed"] = field(
+        default="discovery_completed", init=False
+    )
+    roots: int
+    outcome: Literal["found", "empty_intentional", "empty_unexplained"]
+    reason: str | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class DiscoveryFailedEvent(_EventHeader):
+    """Discovery raised, after ``roots`` refs. No root is run."""
+
+    type: Literal["discovery_failed"] = field(
+        default="discovery_failed", init=False
+    )
+    roots: int
+    failure: CrawlFailure
+
+
+@dataclass(frozen=True, kw_only=True)
+class PlanningCompletedEvent(_EventHeader):
+    """Planning with a context found ``expanded`` leaves."""
+
+    type: Literal["planning_completed"] = field(
+        default="planning_completed", init=False
+    )
+    expanded: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class RootStartedEvent(_EventHeader):
+    """A root is about to be expanded, or its plan to be executed."""
+
+    type: Literal["root_started"] = field(default="root_started", init=False)
+    root_index: int
+    ref: object = field(hash=False)
+
+
+@dataclass(frozen=True, kw_only=True)
+class LeafPhaseStartedEvent(_EventHeader):
+    """The leaves of a root are fixed: ``selected`` of ``expanded``."""
+
+    type: Literal["leaf_phase_started"] = field(
+        default="leaf_phase_started", init=False
+    )
+    root_index: int
+    expanded: int | None
+    selected: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class LeafFinishedEvent(_EventHeader):
+    """A selected leaf has its outcome.
+
+    Attributes:
+        root_index: As in :class:`LeafContext`.
+        leaf_index: As in :class:`LeafContext`.
+        ref: The leaf ref.
+        outcome: How the leaf ended.
+        ctx: The leaf's context, now with the durations; ``None`` for a
+            skipped leaf.
+        record: What ``consume()`` returned, without the :class:`Quarantined`
+            around it. ``None`` if it did not return.
+        reason: Why the leaf was rejected or quarantined, otherwise ``None``.
+    """
+
+    type: Literal["leaf_finished"] = field(default="leaf_finished", init=False)
+    root_index: int
+    leaf_index: int
+    ref: object = field(hash=False)
+    outcome: LeafOutcome
+    ctx: LeafContext | None
+    record: object | None = field(hash=False)
+    reason: str | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class FailureEvent(_EventHeader):
+    """An expander, a sink or a leaf callback failed.
+
+    ``leaf_index`` is ``None`` for an expander. For a leaf, its
+    :class:`LeafFinishedEvent` follows.
+    """
+
+    type: Literal["failure"] = field(default="failure", init=False)
+    failure: CrawlFailure
+    root_index: int
+    leaf_index: int | None
+    branch_isolated: bool
+
+
+@dataclass(frozen=True, kw_only=True)
+class ProgressEvent(_EventHeader):
+    """A heartbeat, sent after a leaf as set in ``RunConfig``."""
+
+    type: Literal["progress"] = field(default="progress", init=False)
+    counts: RunCounts
+
+
+@dataclass(frozen=True, kw_only=True)
+class RootFinishedEvent(_EventHeader):
+    """A started root has ended."""
+
+    type: Literal["root_finished"] = field(default="root_finished", init=False)
+    root_index: int
+    ref: object = field(hash=False)
+    status: RunStatus
+    counts: RootCounts
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunFinishedEvent(_EventHeader):
+    """The run has ended. ``record`` is the one its caller gets."""
+
+    type: Literal["run_finished"] = field(default="run_finished", init=False)
+    record: RunSnapshot
+
+
+RunEvent = (
+    RunStartedEvent
+    | DiscoveryCompletedEvent
+    | DiscoveryFailedEvent
+    | PlanningCompletedEvent
+    | RootStartedEvent
+    | LeafPhaseStartedEvent
+    | LeafFinishedEvent
+    | FailureEvent
+    | ProgressEvent
+    | RootFinishedEvent
+    | RunFinishedEvent
+)
+"""Any event of a run. Comparing ``type`` narrows it to one class.
+
+All have ``schema`` (``"ladon.run/1"``), ``type``, ``run_id``, ``seq``, which
+counts the events of the run from 1 without gaps, and ``emitted_at`` in UTC.
+"""
+
+
+class RunObserver(Protocol):
+    """Receives the events of a run, as ``RunContext(observer=...)``.
+
+    ``on_event`` is called in the order of ``seq``, never twice at the same time
+    for one run, and blocks the run (and the event loop) until it returns. So it
+    must not do I/O: put the event in a buffer. Runs that share an observer may
+    call it at the same time.
+
+    An ``Exception`` it raises is counted in ``RunSnapshot.observer_errors`` and
+    logged once per event type, and changes nothing else. Another
+    ``BaseException``, such as ``KeyboardInterrupt``, interrupts the run.
+    """
+
+    def on_event(self, event: RunEvent) -> None: ...
+
+
 def _is_retryable(exc: BaseException) -> bool:
     seen: set[int] = set()
     current: BaseException | None = exc
@@ -563,6 +813,15 @@ def _is_retryable(exc: BaseException) -> bool:
     return False
 
 
+def error_text(exc: BaseException) -> str:
+    """Internal: return ``str(exc)``, or a replacement if that raises."""
+    try:
+        return str(exc)
+    except (Exception, asyncio.CancelledError):
+        # A second error here would replace the one the run has to propagate.
+        return f"<{type(exc).__name__} without a readable message>"
+
+
 def make_failure(
     stage: Literal["discover", "expand", "consume", "callback"],
     exc: BaseException,
@@ -574,17 +833,12 @@ def make_failure(
     """Internal: describe ``exc``, which was caught just now."""
     # First: str() and the retryable lookup run adapter code, which may be slow.
     ts = datetime.now(UTC)
-    try:
-        message = str(exc)
-    except (Exception, asyncio.CancelledError):
-        # A second error here would replace the one the run has to propagate.
-        message = f"<{type(exc).__name__} without a readable message>"
     return CrawlFailure(
         stage=stage,
         ref=ref,
         parent_ref=parent_ref,
         exc_type=type(exc).__name__,
-        message=message,
+        message=error_text(exc),
         reason_category=(
             "input_data"
             if isinstance(exc, InputDataError)

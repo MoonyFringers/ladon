@@ -11,6 +11,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Run events** (ADR-017, #196) — `RunContext(observer=...)` gets a typed event
+  for everything that happens in a run, from `run_started` to `run_finished`,
+  with every leaf outcome and failure in between. An interruption can leave out
+  some leaves. `RunConfig` has `heartbeat_interval_s` and
+  `heartbeat_every_leaves` for the `progress` event.
+  `RunSnapshot.observer_errors` counts the exceptions of the observer, except
+  one raised on `run_finished`.
 - **`CrawlPlan.close(status=...)`** (ADR-017, #196) — ends the run of a plan
   made with a context without executing it, as `cancelled` or `failed`, and
   returns its `RunSnapshot`.

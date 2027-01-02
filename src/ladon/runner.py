@@ -17,8 +17,9 @@ from the sink. ``run_plugin`` continues with the next root; the single-root
 functions raise it again, with the run record attached, and the caller should
 retry on a later schedule.
 
-What a run counts, and the status and record that follow from it, is in
-``ladon._accounting``. The async runner shares it, and the helpers below.
+What a run counts and tells its observer, and the status and record that follow
+from it, is in ``ladon._accounting``. The async runner shares it, and the helpers
+below.
 
 The plan/execute split (v0.3):
   ``plan_crawl_sync`` runs Phase 1 only and returns a ``CrawlPlan``.
@@ -45,6 +46,7 @@ from typing_extensions import TypeVar
 from ladon._accounting import (
     FATAL_PLUGIN_ERRORS,
     Leaf,
+    LeafWork,
     Named,
     PlanLifecycle,
     RootState,
@@ -62,7 +64,6 @@ from ladon.run import (
     CrawlFailure,
     InputDataError,
     LeafOutcome,
-    Quarantined,
     RootOutcome,
     RunContext,
     RunIdentity,
@@ -221,6 +222,108 @@ def report_progress(
             exc,
             extra={"plugin": plugin_name, "ref_index": index},
         )
+
+
+class LeafPhase:
+    """Internal: what both runners do around the work on each leaf of a root.
+
+    ``with phase.admit(index) as work:`` binds the leaf. When the block
+    ends, the leaf is counted, told to the observer, logged and reported to
+    ``on_progress``, in this order and without an ``await`` in between. The
+    block never raises: what stops the run is noted in ``root``.
+    """
+
+    def __init__(
+        self,
+        run: RunState,
+        root: RootState,
+        log: logging.Logger,
+        total: int,
+        *,
+        planned: bool,
+        on_progress: Callable[[int, int], None] | None,
+    ) -> None:
+        self._run = run
+        self._root = root
+        self._log = log
+        self._total = total
+        self._planned = planned
+        self._on_progress = on_progress
+        self._done = 0
+
+    def admit(self, index: int) -> _AdmittedLeaf:
+        return _AdmittedLeaf(self, self._root.admit(self._run.identity, index))
+
+    def ended(self, work: LeafWork, exc: BaseException | None) -> None:
+        """End a leaf; ``exc`` is an interruption that left its work."""
+        root, index = self._root, work.context.leaf_index
+        try:
+            try:
+                if exc is not None:
+                    raise exc
+                self._run.leaf_ended(root, work)
+                if work.error is not None:
+                    # Raised again, so that an error of the logging has it as
+                    # its context.
+                    try:
+                        raise work.error
+                    except Exception as error:
+                        # Bound, so that a logging filter can tell the leaf.
+                        with bind_leaf(work.context):
+                            log_leaf_problem(
+                                self._log,
+                                self._run.name,
+                                index,
+                                work.leaf,
+                                work.outcome,
+                                error,
+                                planned=self._planned,
+                            )
+                        if work.is_fatal:
+                            # So that on_progress has it as its context.
+                            raise
+            except BaseException as escaped:
+                root.leaf_escaped(escaped)
+                if not isinstance(escaped, Exception):
+                    with bind_leaf(work.context):
+                        log_leaf_exception(escaped, index, self._run.name)
+                raise
+            finally:
+                self._done += 1
+                report_progress(
+                    self._log,
+                    self._on_progress,
+                    self._run.name,
+                    index,
+                    self._done,
+                    self._total,
+                )
+        except BaseException as escaped:
+            root.leaf_escaped(escaped)
+        finally:
+            # Its traceback leads back to ``work``, which would keep the leaf
+            # in memory until the next garbage collection.
+            work.error = None
+
+
+# Not @contextmanager, for the same reason as run.bind_run().
+class _AdmittedLeaf:
+    def __init__(self, phase: LeafPhase, work: LeafWork) -> None:
+        self._phase = phase
+        self._work = work
+        self._binding = bind_leaf(work.context)
+
+    def __enter__(self) -> LeafWork:
+        self._binding.__enter__()
+        return self._work
+
+    def __exit__(
+        self, exc_type: object, exc: BaseException | None, traceback: object
+    ) -> bool:
+        # First, because an observer is not part of the work on the leaf.
+        self._binding.__exit__()
+        self._phase.ended(self._work, exc)
+        return True
 
 
 class _DeprecatedErrors:
@@ -402,7 +505,7 @@ class CrawlPlan(Generic[LeafRefT]):
         # Nothing that can fail may follow the claim.
         closed_as = RunStatus(status)
         run = lifecycle.claim()
-        with bind_run(run.identity):
+        with bind_run(run.identity), run:
             return run.close(closed_as)
 
     def _open_lifecycle(self) -> PlanLifecycle | None:
@@ -448,13 +551,14 @@ class CrawlPlan(Generic[LeafRefT]):
         self,
         plugin: Named,
         identity: RunIdentity,
+        context: RunContext | None,
     ) -> RunState:
         """Internal: return the run that executes this plan.
 
         It is the run that planning started, or else a new one.
         """
         if self._lifecycle is None:
-            return RunState(plugin, identity, top_ref=self.top_ref)
+            return RunState(plugin, identity, context, top_ref=self.top_ref)
         return self._lifecycle.claim()
 
     def check_failures(self) -> None:
@@ -513,16 +617,31 @@ class RunConfig:
     the full ``sink.consume()`` + callback pair, so slow ``on_leaf`` or
     ``on_planned_leaf`` callbacks reduce effective fetch concurrency. Ignored
     by the synchronous runners.
+
+    ``heartbeat_interval_s`` and ``heartbeat_every_leaves`` say how often the
+    observer of the run gets a :class:`~ladon.run.ProgressEvent`: after the
+    first leaf that ends when so many seconds have passed, or so many leaves
+    have ended, since the last one or the start of the run. ``None`` turns
+    either off. There is no timer, so nothing is sent while a leaf runs.
     """
 
     leaf_limit: int = 0
     async_concurrency: int = 10
+    heartbeat_interval_s: float | None = 30.0
+    heartbeat_every_leaves: int | None = 100
 
     def __post_init__(self) -> None:
         if self.async_concurrency < 1:
             raise ValueError(
                 f"async_concurrency must be >= 1, got {self.async_concurrency}"
             )
+        for name in ("heartbeat_interval_s", "heartbeat_every_leaves"):
+            value = getattr(self, name)
+            # Not ``value <= 0``, which is false for NaN.
+            if value is not None and not value > 0:
+                raise ValueError(
+                    f"{name} must be positive or None, got {value}"
+                )
 
 
 @dataclass(frozen=True)
@@ -691,11 +810,12 @@ def discovery_raised(run: RunState, exc: Exception) -> None:
     )
 
 
-def log_empty_discovery(run: RunState) -> None:
-    """Internal: log an empty discovery, outside the caller's ``try``.
+def discovery_completed(run: RunState) -> None:
+    """Internal: tell and log what was found, outside the caller's ``try``.
 
     An error from the application's logging setup is not a failed discovery.
     """
+    run.discovery_completed()
     if run.intentional_empty is not None:
         reason = run.intentional_empty.reason
         logger.info(
@@ -733,9 +853,10 @@ def start_planned_root(run: RunState, plan: CrawlPlan[Any]) -> RootState:
     if run.roots:
         (root,) = run.roots
         return root
-    root = run.start_root(plan.top_ref)
-    root.record = plan.record
-    root.expanded = plan.expanded
+    run.begin()
+    root = run.start_root(
+        plan.top_ref, record=plan.record, expanded=plan.expanded
+    )
     root.carry_forward(*plan.carried_forward(run.started_at))
     return root
 
@@ -793,18 +914,17 @@ def run_crawl(
     identity = make_identity(context)
     with (
         bind_run(identity),
-        RunState(plugin, identity, top_ref=top_ref) as run,
+        RunState(plugin, identity, context, top_ref=top_ref) as run,
     ):
+        run.begin()
         root = run.start_root(top_ref)
-        _run_root(root, identity, plugin, client, config, on_leaf)
-        if root.not_ready is not None:
-            raise root.not_ready
+        _run_root(run, root, plugin, client, config, on_leaf)
         return run.result()
 
 
 def _run_root(
+    run: RunState,
     root: RootState,
-    identity: RunIdentity,
     plugin: CrawlPlugin[Any, Any, LeafRecordT],
     client: SyncHttpClientProtocol,
     config: RunConfig,
@@ -821,9 +941,9 @@ def _run_root(
     leaves = _expand(root, plugin, client)
     if root.not_ready is None:
         _run_leaves(
+            run,
             root,
-            identity,
-            root.select(leaves, config.leaf_limit),
+            root.select(leaves, config),
             plugin,
             client,
             on_leaf,
@@ -881,8 +1001,8 @@ def _expand(
 
 
 def _run_leaves(
+    run: RunState,
     root: RootState,
-    identity: RunIdentity,
     leaves: list[Leaf],
     plugin: CrawlPlugin[Any, Any, Any],
     client: SyncHttpClientProtocol,
@@ -892,63 +1012,26 @@ def _run_leaves(
     on_progress: Callable[[int, int], None] | None = None,
 ) -> None:
     """Phase 3: pass each leaf to the sink and its record to the callback."""
-
-    def process(index: int, leaf: Leaf) -> None:
-        try:
-            record = plugin.sink.consume(leaf.ref, client)
-            if isinstance(record, Quarantined):
-                root.outcomes["quarantined"] += 1
-                return
-        except Exception as exc:
-            outcome = root.consume_raised(index, leaf, exc)
-            log_leaf_problem(
-                logger, plugin.name, index, leaf, outcome, exc, planned=planned
-            )
-            if isinstance(exc, FATAL_PLUGIN_ERRORS):
-                raise
-            return
-        if callback is not None:
-            try:
-                callback(record, leaf.ref if planned else leaf.parent_record)
-            except Exception as exc:
-                outcome = root.callback_raised(index, leaf, exc)
-                log_leaf_problem(
-                    logger,
-                    plugin.name,
-                    index,
-                    leaf,
-                    outcome,
-                    exc,
-                    planned=planned,
-                )
-                return
-        root.outcomes["committed"] += 1
-
+    phase = LeafPhase(
+        run,
+        root,
+        logger,
+        len(leaves),
+        planned=planned,
+        on_progress=on_progress,
+    )
     for index, leaf in enumerate(leaves):
-        root.admitted += 1
-        try:
-            try:
-                with bind_leaf(root.leaf_context(identity, index, leaf)):
-                    process(index, leaf)
-            except BaseException as exc:
-                root.leaf_escaped(exc)
-                if not isinstance(exc, Exception):
-                    log_leaf_exception(exc, index, plugin.name)
-                raise
-            finally:
-                report_progress(
-                    logger,
-                    on_progress,
-                    plugin.name,
-                    index,
-                    index + 1,
-                    len(leaves),
-                )
-        except BaseException as exc:
-            root.leaf_escaped(exc)
+        with phase.admit(index) as work:
+            with work.stage("consume"):
+                work.consumed(plugin.sink.consume(leaf.ref, client))
+            if callback is not None and work.outcome == "committed":
+                with work.stage("callback"):
+                    callback(
+                        work.record, leaf.ref if planned else leaf.parent_record
+                    )
         if root.closed:
             break
-    root.raise_stop()
+    run.raise_stop()
 
 
 def run_plugin(
@@ -1014,18 +1097,19 @@ def run_plugin(
     identity = make_identity(context)
     with (
         bind_run(identity),
-        RunState(plugin, identity) as run,
+        RunState(plugin, identity, context) as run,
     ):
+        run.begin()
         try:
             run.read(plugin.source.discover(client))
         except Exception as exc:
             discovery_raised(run, exc)
         else:
-            log_empty_discovery(run)
+            discovery_completed(run)
         for top_ref in run.known_roots:
             root = run.start_root(top_ref)
-            _run_root(root, identity, plugin, client, config, on_leaf)
-            root.release_not_ready()
+            _run_root(run, root, plugin, client, config, on_leaf)
+            run.finish_root()
         return run.plugin_result()
 
 
@@ -1069,8 +1153,9 @@ def plan_crawl_sync(
     identity = make_identity(context)
     with (
         bind_run(identity),
-        RunState(plugin, identity, top_ref=top_ref) as run,
+        RunState(plugin, identity, context, top_ref=top_ref) as run,
     ):
+        run.begin()
         plan = _plan(run.start_root(top_ref), plugin, client)
         return replace(
             plan, context=context, _lifecycle=PlanLifecycle(context, run)
@@ -1090,6 +1175,7 @@ def _plan(
     leaves = _expand(root, plugin, client)
     if root.not_ready is not None:
         raise root.not_ready
+    root.planned()
     logger.info(
         "plan_crawl_sync finished",
         extra={"plugin": plugin.name, "leaf_count": len(leaves)},
@@ -1170,17 +1256,17 @@ def execute_plan_sync(
     identity = plan.check_executable(plugin, context)
     with (
         bind_run(identity),
-        plan.claim_run(plugin, identity) as run,
+        plan.claim_run(plugin, identity, context) as run,
     ):
         root = start_planned_root(run, plan)
-        leaves = root.select(map(Leaf, plan.leaves), config.leaf_limit)
+        leaves = root.select(map(Leaf, plan.leaves), config)
         logger.info(
             "execute_plan_sync started",
             extra={"plugin": plugin.name, "leaf_count": len(leaves)},
         )
         _run_leaves(
+            run,
             root,
-            identity,
             leaves,
             plugin,
             client,
@@ -1189,6 +1275,4 @@ def execute_plan_sync(
             on_progress=on_progress,
         )
         log_root_end(logger, "execute_plan_sync", plugin.name, root)
-        if root.not_ready is not None:
-            raise root.not_ready
         return run.result()
