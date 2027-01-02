@@ -52,6 +52,7 @@ from .plugins import (
     Source,
 )
 from .run import (
+    CancellationToken,
     CrawlFailure,
     DiscoveryCompletedEvent,
     DiscoveryFailedEvent,
@@ -136,6 +137,7 @@ __all__ = [
     # Run identity
     "RunContext",
     "RunIdentity",
+    "CancellationToken",
     "PlanAlreadyExecutedError",
     "current_run",
     # Leaf provenance

@@ -17,6 +17,9 @@ from the sink. ``run_plugin`` continues with the next root; the single-root
 functions raise it again, with the run record attached, and the caller should
 retry on a later schedule.
 
+A ``CancellationToken`` is looked at only between two pieces of work, at the six
+checkpoints of ADR-017 part 12. A run that it stops returns normally.
+
 What a run counts and tells its observer, and the status and record that follow
 from it, is in ``ladon._accounting``. The async runner shares it, and the helpers
 below.
@@ -192,7 +195,7 @@ def log_root_end(
         return
     counts = root.counts()
     log.info(
-        f"{what} finished",
+        f"{what} {'cancelled' if root.cancel_honoured else 'finished'}",
         extra={
             "plugin": plugin_name,
             "leaves_consumed": counts.consumed,
@@ -412,9 +415,16 @@ class CrawlPlan(Generic[LeafRefT]):
     ``top_ref`` is the ref that was planned and ``expanded`` the number of
     leaves found, which the filters do not change. Both go into the run
     record. They are ``None`` in a plan made by hand that does not set them.
+
+    ``run_record`` is set only if a :class:`~ladon.run.CancellationToken`
+    stopped planning. The run has ended then: the plan has no leaves, and
+    executing or closing it raises
+    :class:`~ladon.run.PlanAlreadyExecutedError`. Its ``record`` is ``None`` if
+    the first expander was not called. ``run_record`` is ignored by ``==`` and
+    ``hash()``.
     """
 
-    record: object
+    record: object | None
     leaves: tuple[LeafRefT, ...]
     errors: tuple[str, ...]
     # Keyword-only, so that subclasses can still add required fields.
@@ -422,6 +432,9 @@ class CrawlPlan(Generic[LeafRefT]):
     context: RunContext | None = field(default=None, kw_only=True)
     top_ref: object | None = field(default=None, hash=False, kw_only=True)
     expanded: int | None = field(default=None, kw_only=True)
+    run_record: RunSnapshot | None = field(
+        default=None, compare=False, kw_only=True
+    )
     _lifecycle: PlanLifecycle | None = field(
         default=None, compare=False, repr=False, kw_only=True
     )
@@ -439,6 +452,7 @@ class CrawlPlan(Generic[LeafRefT]):
             context=self.context,
             top_ref=self.top_ref,
             expanded=self.expanded,
+            run_record=self.run_record,
             _lifecycle=self._lifecycle,
         )
 
@@ -466,6 +480,7 @@ class CrawlPlan(Generic[LeafRefT]):
             context=self.context,
             top_ref=self.top_ref,
             expanded=self.expanded,
+            run_record=self.run_record,
             _lifecycle=self._lifecycle,
         )
 
@@ -487,7 +502,7 @@ class CrawlPlan(Generic[LeafRefT]):
 
         Raises:
             PlanAlreadyExecutedError: The plan, or one that shares its run, was
-                executed or closed before.
+                executed or closed before, or planning was stopped.
             ValueError: The plan was made without a context, its ``context``
                 was changed after planning, ``status`` is another status, or
                 this is not the process that made the plan.
@@ -648,7 +663,9 @@ class RunConfig:
 class RunResult:
     """Outcome of a crawl run — returned by run_crawl(), execute_plan_sync(), and execute_plan().
 
-    ``record`` is the first expander's record.
+    ``record`` is the first expander's record. It is ``None`` if a
+    :class:`~ladon.run.CancellationToken` stopped the run before there was one.
+    A stopped run returns normally: check ``run_record.status``.
 
     ``leaves_consumed`` counts leaves for which ``sink.consume()`` returned,
     regardless of whether the record was quarantined or the applicable
@@ -681,7 +698,7 @@ class RunResult:
     ``"ref[N] callback failed: ..."``. Reading it is deprecated.
     """
 
-    record: object
+    record: object | None
     leaves_consumed: int
     committed: int
     leaves_failed: int
@@ -707,8 +724,10 @@ class PluginRunResult:
 
     ``top_refs`` and ``results`` have the same order and length: result ``i``
     is the outcome for ``top_refs[i]``. A root stopped by
-    ``ExpansionNotReadyError`` is in neither, only in ``roots`` and
-    ``run_record``. Failures are on each result, in ``RunResult.failures``.
+    ``ExpansionNotReadyError``, or by a :class:`~ladon.run.CancellationToken`
+    before it was expanded, is in neither, only in ``roots`` and
+    ``run_record``. So is a root that was not started. Failures are on each
+    result, in ``RunResult.failures``.
     ``errors`` flattens the per-root error strings with their index in
     ``roots``, or holds ``"discovery failed: ..."``. Reading it is deprecated.
 
@@ -830,6 +849,14 @@ def discovery_completed(run: RunState) -> None:
         )
 
 
+def run_cancelled(run: RunState) -> bool:
+    """Internal: a checkpoint outside a root. Logs it if the run stops here."""
+    cancelled = run.checkpoint()
+    if cancelled:
+        logger.info("run cancelled", extra={"plugin": run.name})
+    return cancelled
+
+
 def build_plan(root: RootState, leaves: list[Leaf]) -> Any:
     """Internal: return the ``CrawlPlan`` of a finished expansion.
 
@@ -846,14 +873,33 @@ def build_plan(root: RootState, leaves: list[Leaf]) -> Any:
     )
 
 
-def start_planned_root(run: RunState, plan: CrawlPlan[Any]) -> RootState:
-    """Internal: return the root of a run that executes ``plan``."""
+def bind_plan(run: RunState, context: RunContext, plan: Any) -> Any:
+    """Internal: give a plan the run that planned it.
+
+    If the token stopped planning, the run ends here and the plan is used up.
+    """
+    lifecycle = PlanLifecycle(context, run)
+    record = None
+    if run.is_stopped_by_token:
+        record = lifecycle.claim().finish()
+    return replace(
+        plan, context=context, run_record=record, _lifecycle=lifecycle
+    )
+
+
+def start_planned_root(run: RunState, plan: CrawlPlan[Any]) -> RootState | None:
+    """Internal: return the root of a run that executes ``plan``.
+
+    ``None`` if the token stops the run before.
+    """
     # Planning with a context started the root already. Only the leaves come
     # from the plan then.
     if run.roots:
         (root,) = run.roots
         return root
     run.begin()
+    if run_cancelled(run):
+        return None
     root = run.start_root(
         plan.top_ref, record=plan.record, expanded=plan.expanded
     )
@@ -885,7 +931,10 @@ def run_crawl(
                   :func:`~ladon.run.current_run`.
 
     Returns:
-        RunResult with counts and any branch or leaf failures.
+        RunResult with counts and any branch or leaf failures. Also when a
+        :class:`~ladon.run.CancellationToken` stopped the run: check
+        ``run_record.status``. ``record`` is ``None`` if it stopped before the
+        first expander.
 
     Every exception below except ``ValueError`` carries the run's
     :class:`~ladon.run.RunSnapshot` in its ``run_record`` attribute, unless
@@ -917,8 +966,9 @@ def run_crawl(
         RunState(plugin, identity, context, top_ref=top_ref) as run,
     ):
         run.begin()
-        root = run.start_root(top_ref)
-        _run_root(run, root, plugin, client, config, on_leaf)
+        if not run_cancelled(run):
+            root = run.start_root(top_ref)
+            _run_root(run, root, plugin, client, config, on_leaf)
         return run.result()
 
 
@@ -938,17 +988,18 @@ def _run_root(
         "run_crawl started",
         extra={"plugin": plugin.name, "ref": str(root.ref)},
     )
-    leaves = _expand(root, plugin, client)
-    if root.not_ready is None:
-        _run_leaves(
-            run,
-            root,
-            root.select(leaves, config),
-            plugin,
-            client,
-            on_leaf,
-            planned=False,
-        )
+    if not root.checkpoint():
+        leaves = _expand(root, plugin, client)
+        if root.not_ready is None and not root.checkpoint():
+            _run_leaves(
+                run,
+                root,
+                root.select(leaves, config),
+                plugin,
+                client,
+                on_leaf,
+                planned=False,
+            )
     log_root_end(logger, "run_crawl", plugin.name, root)
 
 
@@ -1021,6 +1072,8 @@ def _run_leaves(
         on_progress=on_progress,
     )
     for index, leaf in enumerate(leaves):
+        if root.closed or root.checkpoint():
+            break
         with phase.admit(index) as work:
             with work.stage("consume"):
                 work.consumed(plugin.sink.consume(leaf.ref, client))
@@ -1029,8 +1082,6 @@ def _run_leaves(
                     callback(
                         work.record, leaf.ref if planned else leaf.parent_record
                     )
-        if root.closed:
-            break
     run.raise_stop()
 
 
@@ -1053,7 +1104,9 @@ def run_plugin(
     raises an ``Exception``, no root is run: the refs read so far are dropped
     and the result's ``run_record`` has status ``discovery_failed`` and one
     failure with ``stage="discover"``. Zero refs give ``discovery_empty``,
-    unless ``discover()`` returned :class:`~ladon.run.EmptyDiscovery`.
+    unless ``discover()`` returned :class:`~ladon.run.EmptyDiscovery`. A
+    :class:`~ladon.run.CancellationToken` can stop the run before or after
+    discovery; the status is then ``cancelled``.
 
     ``ExpansionNotReadyError`` stops only the root that raised it. That root
     is in the result's ``roots`` but not in ``results``.
@@ -1075,7 +1128,8 @@ def run_plugin(
 
     Returns:
         A PluginRunResult containing source-order per-root outcomes, totals and
-        the ``run_record``.
+        the ``run_record``. Also when a :class:`~ladon.run.CancellationToken`
+        stopped the run: check ``run_record.status``.
 
     Raises:
         PartialExpansionError: Raised from the first expander or the Sink
@@ -1100,13 +1154,19 @@ def run_plugin(
         RunState(plugin, identity, context) as run,
     ):
         run.begin()
+        if run_cancelled(run):
+            return run.plugin_result()
         try:
             run.read(plugin.source.discover(client))
         except Exception as exc:
             discovery_raised(run, exc)
         else:
             discovery_completed(run)
+        if run_cancelled(run):
+            return run.plugin_result()
         for top_ref in run.known_roots:
+            if run_cancelled(run):
+                break
             root = run.start_root(top_ref)
             _run_root(run, root, plugin, client, config, on_leaf)
             run.finish_root()
@@ -1140,6 +1200,11 @@ def plan_crawl_sync(
     carries its record in ``run_record``. Without one, the exception carries no
     record.
 
+    Returns:
+        The plan. If a :class:`~ladon.run.CancellationToken` in ``context``
+        stopped planning, the plan has no leaves, its ``run_record`` is set and
+        it cannot be executed.
+
     Raises:
         ExpansionNotReadyError:     Any expander raised this; caller should
                                     retry later.
@@ -1156,10 +1221,11 @@ def plan_crawl_sync(
         RunState(plugin, identity, context, top_ref=top_ref) as run,
     ):
         run.begin()
-        plan = _plan(run.start_root(top_ref), plugin, client)
-        return replace(
-            plan, context=context, _lifecycle=PlanLifecycle(context, run)
-        )
+        if run_cancelled(run):
+            plan = build_plan(RootState(top_ref), [])
+        else:
+            plan = _plan(run.start_root(top_ref), plugin, client)
+        return bind_plan(run, context, plan)
 
 
 def _plan(
@@ -1172,10 +1238,17 @@ def _plan(
         "plan_crawl_sync started",
         extra={"plugin": plugin.name, "ref": str(root.ref)},
     )
-    leaves = _expand(root, plugin, client)
-    if root.not_ready is not None:
-        raise root.not_ready
-    root.planned()
+    leaves: list[Leaf] = []
+    cancelled = root.checkpoint()
+    if not cancelled:
+        leaves = _expand(root, plugin, client)
+        if root.not_ready is not None:
+            raise root.not_ready
+        root.planned()
+        cancelled = root.checkpoint()
+    if cancelled:
+        logger.info("plan_crawl_sync cancelled", extra={"plugin": plugin.name})
+        return build_plan(root, [])
     logger.info(
         "plan_crawl_sync finished",
         extra={"plugin": plugin.name, "leaf_count": len(leaves)},
@@ -1227,7 +1300,10 @@ def execute_plan_sync(
     Returns:
         RunResult with counts and any branch or leaf failures.  Phase 1
         failures from the plan are carried forward into
-        ``RunResult.failures``.
+        ``RunResult.failures``. Also when a
+        :class:`~ladon.run.CancellationToken` stopped the run: check
+        ``run_record.status``. If it stopped before the root started, the
+        failures are only in the plan.
 
     Raises:
         ExpansionNotReadyError: Raised from the Sink. The remaining leaves
@@ -1259,6 +1335,8 @@ def execute_plan_sync(
         plan.claim_run(plugin, identity, context) as run,
     ):
         root = start_planned_root(run, plan)
+        if root is None:
+            return run.result(plan.record)
         leaves = root.select(map(Leaf, plan.leaves), config)
         logger.info(
             "execute_plan_sync started",

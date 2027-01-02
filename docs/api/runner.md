@@ -81,6 +81,11 @@ else:
     record = plan.close(status="cancelled")
 ```
 
+If a [cancellation token](#cancellation) stopped planning, the run has ended
+already. The plan then has no leaves, its `run_record` is set, and executing or
+closing it raises `PlanAlreadyExecutedError`. Without a token in the context,
+`plan.run_record` is always `None`.
+
 Asyncio tasks and `asyncio.to_thread()` carry `current_run()` over. Work
 submitted to a thread pool does not do so reliably, so submit it under a copy of
 the context: `pool.submit(contextvars.copy_context().run, work)`.
@@ -267,9 +272,10 @@ and finish times, root and leaf counts, `failures` and `status`.
   included, unless the exception does not allow new attributes. When runs are
   nested, the outer run's record replaces the inner one's.
 - Planning with a context is the first half of a run. If it raises, the run
-  ends there and the exception has the record; otherwise execution or
-  `CrawlPlan.close()` returns it, with the time planning started as
-  `started_at`. Planning without a context is not a run and never has a record.
+  ends there and the exception has the record. If a token stops it, the plan has
+  the record. Otherwise execution or `CrawlPlan.close()` returns it, with the
+  time planning started as `started_at`. Planning without a context is not a
+  run and never has a record.
 
 ```python
 try:
@@ -310,10 +316,12 @@ selected == committed + failed + callback_failed + rejected
 leaves found before any filter. It is `None` when a root's expansion did not
 finish, or for a plan made by hand that does not set it.
 
-After a `KeyboardInterrupt`, a cancellation or another non-`Exception` error,
-`accounting_complete` is `False`: leaves already admitted to the sink may have
-no outcome, so the counts are lower bounds. A plan ended with
-`close(status="cancelled")` was not interrupted: its accounting is complete.
+After a `KeyboardInterrupt`, an asyncio cancellation or another non-`Exception`
+error, `accounting_complete` is `False`: leaves already admitted to the sink may
+have no outcome, so the counts are lower bounds. A plan ended with
+`close(status="cancelled")`, or a run stopped by a
+[cancellation token](#cancellation), was not interrupted: its accounting is
+complete.
 
 ### Status
 
@@ -324,7 +332,7 @@ The first matching row applies, to the run and to each root in
 | `status` | Condition |
 |---|---|
 | `failed` | A fatal error stopped the run, or its plan was closed as `failed` |
-| `cancelled` | The run was interrupted, or its plan was closed as `cancelled` |
+| `cancelled` | A cancellation token stopped the run, it was interrupted, or its plan was closed as `cancelled` |
 | `discovery_failed`, `discovery_empty` | See [Discovery outcomes](#discovery-outcomes) |
 | `failed` | Leaves were attempted, all of them failed, and no root was not ready |
 | `not_ready` | No started root was ready, and no leaf was committed or quarantined |
@@ -361,6 +369,74 @@ queued ones are skipped. If several leaves raise, a non-`Exception` such as a
 cancellation propagates before any other. Next comes the fatal error that
 happened first, then the first `ExpansionNotReadyError`.
 
+#### Cancellation
+
+To stop a run from outside, pass a `CancellationToken` and call its `cancel()`.
+This works from a signal handler, another thread, an observer or anything else
+that the run calls:
+
+```python
+import signal
+import sys
+
+from ladon import (
+    CancellationToken,
+    RunConfig,
+    RunContext,
+    exit_code_for,
+    run_plugin,
+)
+
+token = CancellationToken()
+signal.signal(signal.SIGTERM, lambda signum, frame: token.cancel())
+
+context = RunContext(cancel=token)
+record = run_plugin(plugin, client, RunConfig(), context=context).run_record
+sys.exit(exit_code_for(record.status))  # 4 if the token stopped the run
+```
+
+**A stopped run returns normally.** The stop itself raises nothing, so check
+`run_record.status` before you take a result for a complete one. It is
+`cancelled`, and `run_record.cancel_honoured` is `True`, unless an error ended
+the run as well (see below).
+
+The run looks at the token only between two pieces of work: before and after
+discovery, before each root, before and after its expansion, and before each
+leaf. What is running then goes on to its end, however long that takes:
+
+- Leaves that have reached the sink finish, with their callback. The others are
+  `skipped`, and the accounting is complete.
+- Discovery and the expansion of a root are not cut short. If the token is
+  found set afterwards, no root or no leaf follows.
+- A wait inside the HTTP client, such as a retry delay, is not cut short either.
+
+What comes back depends on how far the run got:
+
+- `RunResult.record` is `None` if the run stopped before the first expander. For
+  the execution of a plan it is the record of the plan.
+- In a `PluginRunResult`, a root that was not started is `skipped` in `roots`. A
+  root stopped before its expansion is `cancelled` in `roots`, but like a skipped
+  one it is in neither `top_refs` nor `results`. A root stopped later is in all
+  three, unless it was also not ready.
+- A plan made without a context, if its execution is stopped before the root
+  starts, leaves its branch failures out of the result and the record. They are
+  still in the plan.
+
+An error still propagates, as described above, also from a leaf that was
+finishing when the token was found set. A fatal error then gives the status
+`failed`, and an interruption makes the accounting incomplete.
+
+A token that is set after the last of these points changes nothing: the run has
+its normal status and `cancel_honoured` is `False`. The same holds if a fatal
+error or a root that is not ready has already stopped the remaining leaves. In a
+plugin run, the token then stops the run before the next root.
+
+A token cannot be unset. Use a new one for a run that must not stop. Several runs
+may share one. A copy is the token itself, and it cannot be pickled, because
+`cancel()` would not reach a copy in another process.
+
+The CLI does not use a token: Ctrl-C interrupts it.
+
 ## Discovery outcomes
 
 Discovery is the call to `discover()` and the reading of the whole iterable it
@@ -378,6 +454,10 @@ discovery.
 A source returns `EmptyDiscovery` when there is intentionally nothing to crawl.
 The runner logs its reason. Unexplained zero refs are logged as a warning,
 because they usually mean that a listing page changed.
+
+A [cancellation token](#cancellation) found set before discovery means that
+`discover()` is not called. Found set after it, no root is run and the status is
+`cancelled` instead of the one above. A discovery failure stays in `failures`.
 
 A discovery error does not propagate. The refs read before it are dropped, and
 the run record has one failure with `stage="discover"`. The deprecated `errors`
@@ -420,8 +500,9 @@ fatal error that ended it. The `failures` of each entry in `results` cover one
 root. A rejected, quarantined or not-ready leaf is not a failure.
 
 `CrawlPlan.failures` holds the branches skipped during planning. Execution
-carries them into its result with their original `ts`, and raises `ValueError`
-for a plan with any other kind of failure.
+carries them into its result with their original `ts`, unless a
+[cancellation token](#cancellation) stopped the run before its root started. It
+raises `ValueError` for a plan with any other kind of failure.
 
 `errors`, on `RunResult`, `PluginRunResult` and `CrawlPlan`, has the same
 failures as strings. It is still a constructor argument, but reading it emits a

@@ -31,6 +31,7 @@ from ladon.plugins.errors import (
     PartialExpansionError,
 )
 from ladon.run import (
+    CancellationToken,
     CrawlFailure,
     DiscoveryCompletedEvent,
     DiscoveryFailedEvent,
@@ -284,13 +285,26 @@ class _Stops:
     ``fatal`` and ``interruption`` stop the whole run: ``raise_stop()`` raises
     them once the leaves already admitted have finished. ``not_ready``
     only stops the root. ``closed_as`` is the status given to
-    ``CrawlPlan.close()``.
+    ``CrawlPlan.close()``. ``cancel_honoured`` tells whether a checkpoint of
+    this run or root found the token set.
     """
 
     fatal: Exception | None = None
     interruption: BaseException | None = None
     not_ready: ExpansionNotReadyError | None = None
     closed_as: RunStatus | None = None
+    cancel_honoured: bool = False
+    token: CancellationToken | None = None
+
+    def checkpoint(self) -> bool:
+        """Return whether the token stops this run or root, now or before.
+
+        For the places that ADR-017 part 12 lists, and only those. It neither
+        logs nor raises: async workers call it while they hold a slot.
+        """
+        if self.token is not None and self.token.cancelled:
+            self.cancel_honoured = True
+        return self.cancel_honoured
 
     @property
     def is_fatal(self) -> bool:
@@ -301,6 +315,7 @@ class _Stops:
         return (
             self.interruption is not None
             or self.closed_as is RunStatus.CANCELLED
+            or self.cancel_honoured
         )
 
     def stopped_by(self, exc: BaseException) -> None:
@@ -322,11 +337,13 @@ class RootState(_Stops):
         *,
         record: object | None = None,
         expanded: int | None = None,
+        token: CancellationToken | None = None,
     ) -> None:
         self.ref = ref
         self.index = index
         # Planning without a context is not a run, so it has no log.
         self._log = log
+        self.token = token
         self.is_not_ready = False
         self.record = record
         self.expanded = expanded
@@ -392,15 +409,20 @@ class RootState(_Stops):
     def expansion_raised(
         self, ref: object, parent_ref: object | None, exc: Exception
     ) -> None:
-        """Note an error that ends the expansion of this root."""
+        """Note an error that ends the expansion of this root.
+
+        The checkpoint after expansion is here too, because the error may
+        propagate.
+        """
         if isinstance(exc, ExpansionNotReadyError):
             self.not_ready = exc
             self.is_not_ready = True
-            return
-        self.stopped_by(exc)
-        self._failed(
-            make_failure("expand", exc, ref=ref, parent_ref=parent_ref)
-        )
+        else:
+            self.stopped_by(exc)
+            self._failed(
+                make_failure("expand", exc, ref=ref, parent_ref=parent_ref)
+            )
+        self.checkpoint()
 
     def planned(self) -> None:
         """Tell that planning is complete. Execution goes on with this root."""
@@ -449,6 +471,7 @@ class RootState(_Stops):
             self.fatal is None
             and self.interruption is None
             and not self.is_not_ready
+            and not self.cancel_honoured
         )
 
     def release_not_ready(self) -> None:
@@ -549,7 +572,7 @@ class RootState(_Stops):
     def counts(self) -> RootCounts:
         return RootCounts(
             not_ready=self.is_not_ready,
-            cancel_honoured=False,
+            cancel_honoured=self.cancel_honoured,
             expanded=self.expanded,
             selected=self.selected,
             branch_failures=self.branch_failures,
@@ -639,6 +662,7 @@ class RunState(_Stops):
         self.log = EventLog(
             identity, None if context is None else context.observer
         )
+        self.token = None if context is None else context.cancel
         self.identity = identity
         self.name, self.version = plugin_metadata(plugin)
         self.top_ref = top_ref
@@ -770,7 +794,12 @@ class RunState(_Stops):
     ) -> RootState:
         """Start a root; ``record`` and ``expanded`` are known for a plan."""
         root = RootState(
-            ref, len(self.roots), self.log, record=record, expanded=expanded
+            ref,
+            len(self.roots),
+            self.log,
+            record=record,
+            expanded=expanded,
+            token=self.token,
         )
         self.roots.append(root)
         self._open_root = root
@@ -861,6 +890,10 @@ class RunState(_Stops):
         self.roots[-1].closed_as = status
         return self.finish()
 
+    @property
+    def is_stopped_by_token(self) -> bool:
+        return any(stop.cancel_honoured for stop in (self, *self.roots))
+
     def counts(self) -> RunCounts:
         """What the run has counted so far."""
         root = self._open_root
@@ -910,7 +943,7 @@ class RunState(_Stops):
             top_ref=self.top_ref,
             started_at=self.started_at,
             failures=tuple(failures),
-            cancel_honoured=False,
+            cancel_honoured=self.is_stopped_by_token,
             status=status_of(
                 {
                     "committed": counts.committed,
@@ -930,9 +963,16 @@ class RunState(_Stops):
             **cast(Any, vars(counts)),
         )
 
-    def result(self) -> RunResult:
-        """Return the result of a run with a single root, or raise not-ready."""
-        (root,) = self.roots
+    def result(self, plan_record: object | None = None) -> RunResult:
+        """Return the result of a run with a single root, or raise not-ready.
+
+        ``plan_record`` is for an execution stopped before its root started.
+        """
+        root = (
+            self.roots[0]
+            if self.roots
+            else RootState(self.top_ref, record=plan_record)
+        )
         record = self.finish()
         if root.not_ready is not None:
             raise root.not_ready
@@ -946,7 +986,8 @@ class RunState(_Stops):
         returned = [
             (index, root)
             for index, root in enumerate(self.roots)
-            if not root.is_not_ready
+            # Not the record: an expander may return None as one.
+            if not root.is_not_ready and root.expanded is not None
         ]
         return PluginRunResult.from_runs(
             tuple(root.ref for _, root in returned),
@@ -1014,7 +1055,8 @@ class PlanLifecycle:
     def _already_executed(self) -> PlanAlreadyExecutedError:
         return PlanAlreadyExecutedError(
             f"run {self.identity.run_id!r} of this CrawlPlan was already "
-            "executed or closed; a plan made with a context runs once"
+            "executed or closed, or stopped while planning; a plan made with "
+            "a context runs once"
         )
 
     def check_plugin(self, plugin: Named) -> None:

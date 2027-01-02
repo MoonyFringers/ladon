@@ -24,7 +24,8 @@ the root. A worker notes either, and sends the events of its leaf, before it
 releases its semaphore slot. A queued worker checks for both once it has a
 slot, so no further leaf reaches the sink. Leaves already admitted finish first;
 then the interruption, the first fatal error or the first not-ready error is
-raised, in this order.
+raised, in this order. If neither condition holds, the worker looks at the
+``CancellationToken``, which closes admission too but raises nothing.
 
 ``asyncio.gather(return_exceptions=True)`` is used deliberately: without it,
 cancelling the run would not wait for the admitted leaves.
@@ -35,14 +36,12 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
 from typing import Any
 
 from typing_extensions import TypeVar
 
 from ladon._accounting import (
     Leaf,
-    PlanLifecycle,
     RootState,
     RunState,
 )
@@ -66,12 +65,14 @@ from ladon.runner import (
     PluginRunResult,
     RunConfig,
     RunResult,
+    bind_plan,
     build_plan,
     check_expanders,
     discovery_completed,
     discovery_raised,
     log_branch_failure,
     log_root_end,
+    run_cancelled,
     start_planned_root,
 )
 
@@ -114,7 +115,10 @@ async def async_run_crawl(
                   :func:`~ladon.run.current_run`.
 
     Returns:
-        RunResult with counts and any branch or leaf failures.
+        RunResult with counts and any branch or leaf failures. Also when a
+        :class:`~ladon.run.CancellationToken` stopped the run: check
+        ``run_record.status``. ``record`` is ``None`` if it stopped before the
+        first expander.
 
     Every exception below except ``ValueError`` carries the run's
     :class:`~ladon.run.RunSnapshot` in its ``run_record`` attribute, unless
@@ -143,8 +147,9 @@ async def async_run_crawl(
         RunState(plugin, identity, context, top_ref=top_ref) as run,
     ):
         run.begin()
-        root = run.start_root(top_ref)
-        await _run_root(run, root, plugin, client, config, on_leaf)
+        if not run_cancelled(run):
+            root = run.start_root(top_ref)
+            await _run_root(run, root, plugin, client, config, on_leaf)
         return run.result()
 
 
@@ -164,18 +169,19 @@ async def _run_root(
         "async_run_crawl started",
         extra={"plugin": plugin.name, "ref": str(root.ref)},
     )
-    leaves = await _expand(root, plugin, client)
-    if root.not_ready is None:
-        await _run_leaves(
-            run,
-            root,
-            root.select(leaves, config),
-            plugin,
-            client,
-            on_leaf,
-            planned=False,
-            concurrency=config.async_concurrency,
-        )
+    if not root.checkpoint():
+        leaves = await _expand(root, plugin, client)
+        if root.not_ready is None and not root.checkpoint():
+            await _run_leaves(
+                run,
+                root,
+                root.select(leaves, config),
+                plugin,
+                client,
+                on_leaf,
+                planned=False,
+                concurrency=config.async_concurrency,
+            )
     log_root_end(logger, "async_run_crawl", plugin.name, root)
 
 
@@ -249,12 +255,13 @@ async def _run_leaves(
 
     async def worker(index: int, leaf: Leaf) -> None:
         async with semaphore:
-            if root.closed:
-                return
-            # What a leaf raises is kept in ``root`` before the slot is free:
+            # What a worker raises is kept in ``root`` before the slot is free:
             # a Task would replace a CancelledError and let a KeyboardInterrupt
             # crash the event loop.
             try:
+                # No await between this and the admission.
+                if root.closed or root.checkpoint():
+                    return
                 with phase.admit(index) as work:
                     with work.stage("consume"):
                         work.consumed(
@@ -304,7 +311,9 @@ async def async_run_plugin(
     dropped and the result's ``run_record`` has status ``discovery_failed``
     and one failure with ``stage="discover"``. Zero refs give
     ``discovery_empty``, unless ``discover()`` returned
-    :class:`~ladon.run.EmptyDiscovery`.
+    :class:`~ladon.run.EmptyDiscovery`. A
+    :class:`~ladon.run.CancellationToken` can stop the run before or after
+    discovery; the status is then ``cancelled``.
 
     ``ExpansionNotReadyError`` stops only the root that raised it. That root
     is in the result's ``roots`` but not in ``results``.
@@ -317,7 +326,8 @@ async def async_run_plugin(
 
     Returns:
         A PluginRunResult containing source-order per-root outcomes, totals and
-        the ``run_record``.
+        the ``run_record``. Also when a :class:`~ladon.run.CancellationToken`
+        stopped the run: check ``run_record.status``.
 
     Raises:
         PartialExpansionError: Raised from the first expander or the Sink
@@ -339,13 +349,19 @@ async def async_run_plugin(
         RunState(plugin, identity, context) as run,
     ):
         run.begin()
+        if run_cancelled(run):
+            return run.plugin_result()
         try:
             run.read(await plugin.source.discover(client))
         except Exception as exc:
             discovery_raised(run, exc)
         else:
             discovery_completed(run)
+        if run_cancelled(run):
+            return run.plugin_result()
         for top_ref in run.known_roots:
+            if run_cancelled(run):
+                break
             root = run.start_root(top_ref)
             await _run_root(run, root, plugin, client, config, on_leaf)
             run.finish_root()
@@ -380,6 +396,11 @@ async def plan_crawl(
     carries its record in ``run_record``. Without one, the exception carries no
     record.
 
+    Returns:
+        The plan. If a :class:`~ladon.run.CancellationToken` in ``context``
+        stopped planning, the plan has no leaves, its ``run_record`` is set and
+        it cannot be executed.
+
     Raises:
         ExpansionNotReadyError:     Any expander raised this; caller should
                                     retry later.
@@ -396,10 +417,11 @@ async def plan_crawl(
         RunState(plugin, identity, context, top_ref=top_ref) as run,
     ):
         run.begin()
-        plan = await _plan(run.start_root(top_ref), plugin, client)
-        return replace(
-            plan, context=context, _lifecycle=PlanLifecycle(context, run)
-        )
+        if run_cancelled(run):
+            plan = build_plan(RootState(top_ref), [])
+        else:
+            plan = await _plan(run.start_root(top_ref), plugin, client)
+        return bind_plan(run, context, plan)
 
 
 async def _plan(
@@ -412,10 +434,17 @@ async def _plan(
         "plan_crawl started",
         extra={"plugin": plugin.name, "ref": str(root.ref)},
     )
-    leaves = await _expand(root, plugin, client)
-    if root.not_ready is not None:
-        raise root.not_ready
-    root.planned()
+    leaves: list[Leaf] = []
+    cancelled = root.checkpoint()
+    if not cancelled:
+        leaves = await _expand(root, plugin, client)
+        if root.not_ready is not None:
+            raise root.not_ready
+        root.planned()
+        cancelled = root.checkpoint()
+    if cancelled:
+        logger.info("plan_crawl cancelled", extra={"plugin": plugin.name})
+        return build_plan(root, [])
     logger.info(
         "plan_crawl finished",
         extra={"plugin": plugin.name, "leaf_count": len(leaves)},
@@ -473,7 +502,10 @@ async def execute_plan(
     Returns:
         RunResult with counts and any branch or leaf failures.  Phase 1
         failures from the plan are carried forward into
-        ``RunResult.failures``.
+        ``RunResult.failures``. Also when a
+        :class:`~ladon.run.CancellationToken` stopped the run: check
+        ``run_record.status``. If it stopped before the root started, the
+        failures are only in the plan.
 
     Raises:
         ExpansionNotReadyError: Raised from the Sink. Queued leaves are
@@ -516,6 +548,8 @@ async def execute_plan(
         plan.claim_run(plugin, identity, context) as run,
     ):
         root = start_planned_root(run, plan)
+        if root is None:
+            return run.result(plan.record)
         leaves = root.select(map(Leaf, plan.leaves), config)
         logger.info(
             "execute_plan started",
