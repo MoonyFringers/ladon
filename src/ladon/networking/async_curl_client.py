@@ -340,7 +340,7 @@ class AsyncCurlHttpClient(AsyncPolicyBase):
         allow_redirects: bool = True,
         context: Mapping[str, Any] | None = None,
     ) -> Result[Any, Exception]:
-        """Perform an async download (GET, returns the full curl-cffi response).
+        """Perform an async download (GET with a streamed body).
 
         Args:
             url: Absolute URL to request.
@@ -351,8 +351,14 @@ class AsyncCurlHttpClient(AsyncPolicyBase):
             context: Optional caller context for logging/tracing.
 
         Returns:
-            Result containing a curl-cffi response object with ``iter_content``
-            and ``iter_lines`` for streaming, or an error on failure.
+            Result containing a curl-cffi response object, or an error on
+            failure. Stream the body with ``aiter_content()`` or
+            ``aiter_lines()``; the synchronous ``iter_content()`` and
+            ``iter_lines()`` don't work on this response. The caller closes
+            it with ``await response.aclose()``, also after reading only a
+            part. Older versions of curl-cffi then wait for the rest of the
+            transfer. An error while the body is read is raised by the
+            iterator. It is not returned in the Result.
         """
         resolved_timeout = self._get_timeout(timeout)
         merged_params = self._merge_params(params)
