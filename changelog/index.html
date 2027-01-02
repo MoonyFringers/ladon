@@ -2207,6 +2207,13 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
 <h2 id="unreleased"><a href="https://github.com/MoonyFringers/ladon/compare/v0.3.2...HEAD">Unreleased</a></h2>
 <h3 id="added">Added</h3>
 <ul>
+<li><strong>Run events</strong> (ADR-017, #196) — <code>RunContext(observer=...)</code> gets a typed event
+  for everything that happens in a run, from <code>run_started</code> to <code>run_finished</code>,
+  with every leaf outcome and failure in between. An interruption can leave out
+  some leaves. <code>RunConfig</code> has <code>heartbeat_interval_s</code> and
+  <code>heartbeat_every_leaves</code> for the <code>progress</code> event.
+  <code>RunSnapshot.observer_errors</code> counts the exceptions of the observer, except
+  one raised on <code>run_finished</code>.</li>
 <li><strong><code>CrawlPlan.close(status=...)</code></strong> (ADR-017, #196) — ends the run of a plan
   made with a context without executing it, as <code>cancelled</code> or <code>failed</code>, and
   returns its <code>RunSnapshot</code>.</li>

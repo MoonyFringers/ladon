@@ -1820,6 +1820,10 @@ problem. A skipped branch of a later Expander has <code>stage="expand"</code> an
 and whether a later run may succeed (<code>retryable</code>). This lets a caller
 distinguish a partial traversal from an individual leaf or persistence failure
 without parsing logs or messages.</p>
+<p>To follow a run while it happens, give it an observer:
+<code>RunContext(observer=...)</code>. It is told when each root and leaf ends, and gets
+the final record last. An interruption can leave out some leaves. See
+<a href="../../api/runner/#run-events">Run events</a>.</p>
 <p>The older <code>errors</code> field has the same failures as strings. Reading it is
 deprecated.</p>
 <h2 id="discovery-outcomes-nothing-to-do-or-something-wrong">Discovery outcomes: nothing to do, or something wrong</h2>
