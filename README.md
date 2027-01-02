@@ -184,9 +184,22 @@ and `AsyncSink` — the same structural-protocol pattern as the sync stack.
 
 ## Status
 
-`v0.3.2` — plan/execute crawl phases, observability, and multi-source
-resolution. `AsyncHttpClient`, `AsyncCrawlPlugin`, `async_run_crawl()`, and
-their sync equivalents are stable and fully tested.
+`v0.4.0` — every run ends with a full account: how it ended, and what happened
+to every root and leaf. `AsyncHttpClient`, `AsyncCrawlPlugin`,
+`async_run_crawl()`, and their sync equivalents are stable and fully tested.
+
+What was added in v0.4.0 (ADR-017), with some breaking changes listed in the
+[changelog](https://github.com/MoonyFringers/ladon/blob/main/CHANGELOG.md):
+- **Run record** — `result.run_record` has the run's status, its counts and its
+  structured failures, each marked as worth retrying or not
+- **Run events** — `RunContext(observer=...)` receives every step of a run as it
+  happens
+- **Cooperative cancellation** — a `CancellationToken` stops a run cleanly, with
+  exact counts
+- **Whole-plugin runs** — `run_plugin()`, `async_run_plugin()` and
+  `ladon run-plugin`, with exit codes that a scheduler can act on
+- **`ladon.testing`** — checks that an expander returns all its children or
+  raises
 
 What was added in v0.3.2:
 - **Plan/execute split** — `plan_crawl()` / `execute_plan()` (and their sync

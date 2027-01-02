@@ -11,6 +11,16 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+### Fixed
+
+### Changed
+
+---
+
+## [0.4.0] — 2027-01-02
+
+### Added
+
 - **`ladon.testing`** (#200) — `assert_atomic_expansion()` and
   `async_assert_atomic_expansion()` fail each distinct request of an expander
   in turn, and check that it raises `PartialExpansionError` or
@@ -404,7 +414,8 @@ First public release.
   current counters are correct but the model will be simplified
 - Python 3.11, 3.12, and 3.13 supported; 3.10 and below are not
 
-[Unreleased]: https://github.com/MoonyFringers/ladon/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/MoonyFringers/ladon/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/MoonyFringers/ladon/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/MoonyFringers/ladon/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/MoonyFringers/ladon/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/MoonyFringers/ladon/compare/v0.2.0...v0.3.0
