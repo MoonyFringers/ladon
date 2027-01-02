@@ -181,6 +181,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The docstring of `AsyncCurlHttpClient.download()` names `aiter_content()` and
+  `aiter_lines()`, and says to close the response with `aclose()` (#212).
 - **Async curl proxy rotation under concurrency** — `AsyncCurlHttpClient` now
   passes the proxy chosen by the pool with each request instead of writing it
   into the shared session, so concurrent requests no longer leave through
