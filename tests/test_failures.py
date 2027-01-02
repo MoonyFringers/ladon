@@ -26,6 +26,7 @@ import ladon.cli
 from ladon import (
     AssetDownloadError,
     ChildListUnavailableError,
+    CircuitOpenError,
     CrawlFailure,
     CrawlPlan,
     Expansion,
@@ -467,6 +468,7 @@ def _cycle() -> BaseException:
         (RequestTimeoutError("x"), True),
         (TransientNetworkError("x"), True),
         (RateLimitedError(429, None), True),
+        (CircuitOpenError("example.com"), True),
         (RobotsBlockedError("x"), False),
         (InputDataError("x"), False),
         (InputDataError("x", retryable=True), True),
@@ -532,6 +534,20 @@ def test_failure_time_is_taken_before_adapter_code_runs() -> None:
 
     failure = _failure_of(Timed("x"))
     assert failure.ts <= read_at[0]
+
+
+def test_circuit_open_cause_makes_sink_failure_retryable(api: _Sync) -> None:
+    try:
+        try:
+            raise CircuitOpenError("example.com")
+        except CircuitOpenError as exc:
+            raise LeafUnavailableError("unavailable") from exc
+    except LeafUnavailableError as error:
+        adapter = api.adapter(consume_errors={"top/a/1/x": error})
+
+    result = api.crawl(adapter)
+    (failure,) = result.failures
+    assert failure.retryable is True
 
 
 def test_retryable_ignores_implicit_context() -> None:

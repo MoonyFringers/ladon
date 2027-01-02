@@ -8,9 +8,13 @@ class HttpClientError(Exception):
 class CircuitOpenError(HttpClientError):
     """Raised when the circuit breaker blocks a request.
 
+    ``retryable`` is ``True``: the host may have recovered by a later run.
+
     Attributes:
         host: The host (``netloc``) whose circuit is open.
     """
+
+    retryable: bool = True
 
     def __init__(self, host: str) -> None:
         super().__init__(f"circuit open for {host}")

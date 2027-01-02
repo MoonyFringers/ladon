@@ -98,9 +98,9 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`InputDataError`** — raise it from a sink when the source's data is at
   fault, for example for a withdrawn page. The failure gets
   `reason_category="input_data"` and is logged as a warning.
-- **`retryable = True`** on `RequestTimeoutError`, `TransientNetworkError` and
-  `RateLimitedError`: a later run may succeed. `raise ... from result.error`
-  passes it on to the `CrawlFailure`.
+- **`retryable = True`** on `RequestTimeoutError`, `TransientNetworkError`,
+  `RateLimitedError` and `CircuitOpenError`: a later run may succeed.
+  `raise ... from result.error` passes it on to the `CrawlFailure`.
 
 ### Breaking changes
 
