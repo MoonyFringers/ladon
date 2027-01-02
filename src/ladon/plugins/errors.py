@@ -51,9 +51,9 @@ class PartialExpansionError(PluginError):
 class ChildListUnavailableError(PluginError):
     """The child list could not be retrieved.
 
-    Raised when the network request succeeded but the response cannot be
-    parsed into a usable child list. Fatal from the first expander; from a
-    later one the affected branch is skipped.
+    Raised when the request failed or its response cannot be parsed into a
+    usable child list. Fatal from the first expander; from a later one the
+    affected branch is skipped.
     Always fatal from a Sink because Phase 3 has no branch to isolate.
     """
 

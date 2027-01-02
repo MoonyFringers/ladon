@@ -101,8 +101,63 @@ Expansion exception handling depends on where the failure occurs:
 | Exception | Meaning |
 |---|---|
 | `ExpansionNotReadyError` | Data not ready; stop this root — a plugin run continues with the next one, caller retries later |
-| `PartialExpansionError` | Some children unavailable; abort from the first Expander, otherwise record and skip only the failing branch |
-| `ChildListUnavailableError` | Child list fetch failed; abort from the first Expander, otherwise record and skip only the failing branch |
+| `PartialExpansionError` | The answer shows that children are missing; abort from the first Expander, otherwise record and skip only the failing branch |
+| `ChildListUnavailableError` | The child list couldn't be fetched or parsed; abort from the first Expander, otherwise record and skip only the failing branch |
+
+#### Return all children or raise
+
+An Expander returns the **full** child list or raises. If it loses one page of a
+paginated listing and returns the rest, the result looks complete, only smaller:
+the missing children are never retried and never counted. The runner can't see
+this, so the Expander must:
+
+- raise `PartialExpansionError` if the answer shows that something is missing;
+- raise `ChildListUnavailableError` if the list couldn't be fetched or parsed.
+
+From the first Expander either one ends the run as `failed` and propagates. From
+a later one only that branch is skipped and counted in `branch_failures`, and
+the run is `partial` unless a stronger status applies.
+
+`ladon.testing` checks this for failed requests. Give it a client that works and
+gives the same answers each time, usually a fake, and a ref that has children:
+
+```python
+from ladon.testing import assert_atomic_expansion
+
+def test_expansion_is_atomic() -> None:
+    assert_atomic_expansion(CatalogExpander(), Ref(CATALOG_URL), FakeClient())
+```
+
+For an `AsyncExpander`, await `async_assert_atomic_expansion` with an async
+client. The children of an `Expander` must come back in the same order each
+time. Those of an `AsyncExpander` may come back in any order.
+
+The helper expands once to get the full list, then once for each distinct
+request (method, URL, `params`, `headers`, `data` and `json`). A header that
+differs each time, such as a request ID, can't be used. Every call of that
+request fails with a `TransientNetworkError`, retries included. Each time the
+Expander must raise one of the two errors above, or still return the full list,
+as it may when the request was an optional one. `expand()` itself must raise
+them, not a lazy `child_refs` while it is read. Any other exception fails the
+test, `ExpansionNotReadyError` included.
+
+The Expander gets a client with only the methods of the client protocol. It must
+not keep answers between expansions: a cache filled by the first one hides lost
+children. Test an Expander that has a cache with a fake of your own.
+
+A page that answers successfully but is cut short is not covered, because only
+your Expander knows how many children to expect. Test that yourself, with a fake
+that returns fewer items than it declares:
+
+```python
+import pytest
+from ladon import PartialExpansionError
+
+def test_short_page_raises() -> None:
+    client = FakeClient(declared_total=20, items=19)
+    with pytest.raises(PartialExpansionError):
+        CatalogExpander().expand(Ref(CATALOG_URL), client)
+```
 
 ### Sink
 
@@ -317,8 +372,8 @@ Errors are in `ladon.plugins.errors` and `ladon.networking.errors`, except
 | Error | Layer | Meaning |
 |---|---|---|
 | `ExpansionNotReadyError` | Plugin | Root not ready yet; stop it and retry later |
-| `PartialExpansionError` | Plugin | Some branches unavailable; log and continue |
-| `ChildListUnavailableError` | Plugin | Child list fetch failed |
+| `PartialExpansionError` | Plugin | The answer shows that children are missing |
+| `ChildListUnavailableError` | Plugin | The child list couldn't be fetched or parsed |
 | `LeafUnavailableError` | Plugin | Individual leaf unavailable |
 | `InputDataError` | Plugin | The source's data cannot become a record |
 | `LeafRejected` | Plugin | The leaf is not wanted; not a failure |
