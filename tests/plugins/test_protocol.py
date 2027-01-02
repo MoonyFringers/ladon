@@ -132,7 +132,7 @@ class _TypedExpander:
         self,
         ref: Ref[dict[str, str]],
         client: SyncHttpClientProtocol,
-    ) -> Expansion[_DemoRecord, dict[str, int]]:
+    ) -> Expansion[_DemoRecord, Ref[dict[str, int]]]:
         return Expansion(
             _make_record(),
             (Ref(f"{ref.url}/leaf", {"leaf_id": 1}),),
@@ -159,7 +159,7 @@ class _TypedPlugin:
 # These assignments are static conformance checks with no boundary casts.
 _concrete_source: Source[Ref[dict[str, str]]] = _TypedSource()
 _concrete_expander: Expander[
-    Ref[dict[str, str]], _DemoRecord, dict[str, int]
+    Ref[dict[str, str]], _DemoRecord, Ref[dict[str, int]]
 ] = _TypedExpander()
 _concrete_sink: Sink[Ref[dict[str, int]], _TypedRecord] = _TypedSink()
 _concrete_plugin: CrawlPlugin[

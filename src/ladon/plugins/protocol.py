@@ -13,7 +13,7 @@ The three-layer pipeline is:
     Source  →  [Expander, ...]  →  Sink
 
 ``Source[RefT]`` produces top-level refs. Each
-``Expander[RefT, RecordT, ChildRawT]`` takes a ref and returns an
+``Expander[RefT, RecordT, ChildRefT]`` takes a ref and returns an
 ``Expansion`` (record + child refs). ``Sink[RefT, RecordT]`` takes a leaf
 ref and returns a final record. ``CrawlPlugin[TopRefT, LeafRefT,
 LeafRecordT]`` bundles all three.
@@ -37,8 +37,8 @@ ExpanderRefT_contra = TypeVar(
 ExpanderRecordT_co = TypeVar(
     "ExpanderRecordT_co", covariant=True, default=object
 )
-ExpanderChildRawT_co = TypeVar(
-    "ExpanderChildRawT_co", covariant=True, default=object
+ExpanderChildRefT_co = TypeVar(
+    "ExpanderChildRefT_co", covariant=True, default=object
 )
 SinkRefT_contra = TypeVar("SinkRefT_contra", contravariant=True, default=object)
 SinkRecordT_co = TypeVar("SinkRecordT_co", covariant=True, default=object)
@@ -73,14 +73,14 @@ class Expander(
     Protocol[
         ExpanderRefT_contra,
         ExpanderRecordT_co,
-        ExpanderChildRawT_co,
+        ExpanderChildRefT_co,
     ]
 ):
     """Expand one ref into a record plus child refs."""
 
     def expand(
         self, ref: ExpanderRefT_contra, client: SyncHttpClientProtocol
-    ) -> Expansion[ExpanderRecordT_co, ExpanderChildRawT_co]:
+    ) -> Expansion[ExpanderRecordT_co, ExpanderChildRefT_co]:
         """Fetch ref, return its record and the child refs to process next.
 
         Return every child or raise: a shorter list looks complete, and the

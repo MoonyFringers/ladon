@@ -6,8 +6,11 @@ All isinstance checks are synchronous — pytest-asyncio is not required.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import assert_type
+from unittest.mock import MagicMock
 
 from ladon.networking.protocols import AsyncHttpClientProtocol
 from ladon.plugins.async_protocol import (
@@ -73,7 +76,7 @@ class _TypedAsyncExpander:
         self,
         ref: Ref[dict[str, str]],
         client: AsyncHttpClientProtocol,
-    ) -> Expansion[_TypedAsyncRecord, dict[str, int]]:
+    ) -> Expansion[_TypedAsyncRecord, Ref[dict[str, int]]]:
         return Expansion(
             _TypedAsyncRecord(0),
             (Ref(f"{ref.url}/leaf", {"leaf_id": 1}),),
@@ -97,10 +100,33 @@ class _TypedAsyncPlugin:
     sink: _TypedAsyncSink = _TypedAsyncSink()
 
 
+@dataclass(frozen=True)
+class _OwnRef:
+    url: str
+
+
+class _OwnRefExpander:
+    async def expand(
+        self, ref: object, client: AsyncHttpClientProtocol
+    ) -> Expansion[None, _OwnRef]:
+        return Expansion(None, (_OwnRef("child"),))
+
+
+class _BareOwnRefExpander:
+    async def expand(
+        self, ref: object, client: AsyncHttpClientProtocol
+    ) -> Expansion:
+        return Expansion(None, (_OwnRef("child"),))
+
+
+_own_ref_expander: AsyncExpander[object, None, _OwnRef] = _OwnRefExpander()
+_bare_own_ref_expander: AsyncExpander = _BareOwnRefExpander()
+
+
 # These assignments are static conformance checks with no boundary casts.
 _concrete_async_source: AsyncSource[Ref[dict[str, str]]] = _TypedAsyncSource()
 _concrete_async_expander: AsyncExpander[
-    Ref[dict[str, str]], _TypedAsyncRecord, dict[str, int]
+    Ref[dict[str, str]], _TypedAsyncRecord, Ref[dict[str, int]]
 ] = _TypedAsyncExpander()
 _concrete_async_sink: AsyncSink[Ref[dict[str, int]], _TypedAsyncRecord] = (
     _TypedAsyncSink()
@@ -285,3 +311,11 @@ class TestTopLevelExports:
         from ladon import AsyncCrawlPlugin as _ACP
 
         assert _ACP is AsyncCrawlPlugin
+
+
+def test_expanders_keep_the_type_of_an_own_child_ref() -> None:
+    client = MagicMock()
+    own = asyncio.run(_own_ref_expander.expand("top", client))
+    bare = asyncio.run(_bare_own_ref_expander.expand("top", client))
+    assert assert_type(own.child_refs[0], _OwnRef) == _OwnRef("child")
+    assert assert_type(bare.child_refs[0], object) == _OwnRef("child")

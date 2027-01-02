@@ -116,7 +116,7 @@ class SyncExpander:
 
     def expand(
         self, ref: object, client: SyncHttpClientProtocol
-    ) -> Expansion[None, None]:
+    ) -> Expansion[None, Ref[Any]]:
         async def get(url: str, **kwargs: Any) -> Result[Any, Exception]:
             return client.get(url, **kwargs)
 
@@ -134,11 +134,11 @@ class AsyncBodyExpander:
 
     async def expand(
         self, ref: object, client: AsyncHttpClientProtocol
-    ) -> Expansion[None, None]:
+    ) -> Expansion[None, Ref[Any]]:
         return _expansion(await self.body(client.get))
 
 
-def _expansion(children: Sequence[str | Ref[Any]]) -> Expansion[None, Any]:
+def _expansion(children: Sequence[str | Ref[Any]]) -> Expansion[None, Ref[Any]]:
     refs = [Ref(c, None) if isinstance(c, str) else c for c in children]
     return Expansion(record=None, child_refs=refs)
 
@@ -517,13 +517,13 @@ def _check_lazy(
     pages: type[LazyPages] = LazyPages,
 ) -> None:
     class Lazy:
-        def expand(self, ref: object, client: Any) -> Expansion[None, Any]:
+        def expand(self, ref: object, client: Any) -> Expansion[None, Ref[Any]]:
             return Expansion(None, pages(client, on_error))
 
     class AsyncLazy:
         async def expand(
             self, ref: object, client: Any
-        ) -> Expansion[None, Any]:
+        ) -> Expansion[None, Ref[Any]]:
             # Reading a sequence can't await.
             return Expansion(None, pages(_Now(client), on_error))
 
@@ -638,7 +638,7 @@ def test_message_shows_the_body_shortened() -> None:
     class Posts:
         def expand(
             self, ref: object, client: SyncHttpClientProtocol
-        ) -> Expansion[None, Any]:
+        ) -> Expansion[None, Ref[Any]]:
             form = client.post("form", data="x" * 500)
             client.post("api", json={"q": 1}, headers={"a": "b"})
             return _expansion(["a", "b"] if form.ok else ["b"])
@@ -836,7 +836,7 @@ class AllMethods:
 
     def expand(
         self, ref: object, client: SyncHttpClientProtocol
-    ) -> Expansion[None, None]:
+    ) -> Expansion[None, Ref[Any]]:
         assert isinstance(client, SyncHttpClientProtocol)
         with client as entered:
             assert entered is client
@@ -849,7 +849,7 @@ class AllMethods:
 class AsyncAllMethods(AllMethods):
     async def expand(  # pyright: ignore[reportIncompatibleMethodOverride]
         self, ref: object, client: AsyncHttpClientProtocol
-    ) -> Expansion[None, None]:
+    ) -> Expansion[None, Ref[Any]]:
         assert isinstance(client, AsyncHttpClientProtocol)
         async with client as entered:
             assert entered is client

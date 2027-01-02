@@ -13,7 +13,7 @@ The three-layer pipeline is:
     AsyncSource  →  [AsyncExpander, ...]  →  AsyncSink
 
 ``AsyncSource[RefT]`` discovers top-level refs. Each
-``AsyncExpander[RefT, RecordT, ChildRawT]`` awaits a ref and returns an
+``AsyncExpander[RefT, RecordT, ChildRefT]`` awaits a ref and returns an
 ``Expansion``. ``AsyncSink[RefT, RecordT]`` awaits a leaf ref and returns a
 final record. ``AsyncCrawlPlugin[TopRefT, LeafRefT, LeafRecordT]`` bundles
 all three.
@@ -39,8 +39,8 @@ AsyncExpanderRefT_contra = TypeVar(
 AsyncExpanderRecordT_co = TypeVar(
     "AsyncExpanderRecordT_co", covariant=True, default=object
 )
-AsyncExpanderChildRawT_co = TypeVar(
-    "AsyncExpanderChildRawT_co", covariant=True, default=object
+AsyncExpanderChildRefT_co = TypeVar(
+    "AsyncExpanderChildRefT_co", covariant=True, default=object
 )
 AsyncSinkRefT_contra = TypeVar(
     "AsyncSinkRefT_contra", contravariant=True, default=object
@@ -81,7 +81,7 @@ class AsyncExpander(
     Protocol[
         AsyncExpanderRefT_contra,
         AsyncExpanderRecordT_co,
-        AsyncExpanderChildRawT_co,
+        AsyncExpanderChildRefT_co,
     ]
 ):
     """Expand one ref into a record plus child refs, asynchronously."""
@@ -90,7 +90,7 @@ class AsyncExpander(
         self,
         ref: AsyncExpanderRefT_contra,
         client: AsyncHttpClientProtocol,
-    ) -> Expansion[AsyncExpanderRecordT_co, AsyncExpanderChildRawT_co]:
+    ) -> Expansion[AsyncExpanderRecordT_co, AsyncExpanderChildRefT_co]:
         """Fetch ref, return its record and the child refs to process next.
 
         Return every child or raise: a shorter list looks complete, and the
