@@ -123,15 +123,134 @@ class Store:
   filters and `leaf_limit`. It is the `N` of `ref[N]` in `errors`.
 - `parent_ref` is the ref that produced `ref`. It is `None` for the leaves of
   an executed plan.
-- `consume_ms` and `callback_ms` are `None` while the leaf runs.
+- `consume_ms` and `callback_ms` are `None` while the leaf runs. The leaf's
+  [`leaf_finished` event](#run-events) has them.
 
-`current_leaf()` is `None` in discovery, expanders and `on_progress`, and
-outside a run. A run started from a sink or callback does not see the outer
-leaf. Planning without a context is not a run, so it leaves `current_leaf()`
-and `current_run()` as they were.
+`current_leaf()` is `None` in discovery, expanders, `on_progress` and the
+observer, and outside a run. A run started from a sink or callback does not see
+the outer leaf. Planning without a context is not a run, so it leaves
+`current_leaf()` and `current_run()` as they were.
 
 The value is carried over like `current_run()`. A task that outlives the
 callback keeps the old value.
+
+## Run events
+
+To follow a run while it happens, pass an observer. Its `on_event()` gets a
+frozen object for everything in this table. `dataclasses.asdict()` of a
+`RunContext`, or of a plan made with one, copies the observer and fails if it
+can't be copied, as with a queue.
+
+| `type` | Sent | Fields |
+|---|---|---|
+| `run_started` | First | `identity`, `plugin_name`, `adapter_version`, `ladon_version`, `top_ref`, `started_at` |
+| `discovery_completed` | After discovery, also if it is empty | `roots`, `outcome` (`found`, `empty_intentional` or `empty_unexplained`), `reason` |
+| `discovery_failed` | When discovery raised | `roots` read before, `failure` |
+| `root_started` | Before a root is expanded | `root_index`, `ref` |
+| `failure` | For every other entry in `failures` | `failure`, `root_index`, `leaf_index`, `branch_isolated` |
+| `planning_completed` | After planning with a context | `expanded` |
+| `leaf_phase_started` | When the leaves of a root are fixed, also if there are none | `root_index`, `expanded`, `selected` |
+| `leaf_finished` | Once for every selected leaf | `root_index`, `leaf_index`, `ref`, `outcome`, `ctx`, `record`, `reason` |
+| `progress` | After a leaf, as often as `RunConfig` says | `counts` |
+| `root_finished` | Once for every started root | `root_index`, `ref`, `status`, `counts` |
+| `run_finished` | Last | `record` |
+
+Every event also has `schema` (`"ladon.run/1"`), `run_id`, `seq` and
+`emitted_at` in UTC. `seq` counts the events of the run from 1 without gaps. The
+class is named after the type, for example `LeafFinishedEvent`, and a type
+checker narrows a `RunEvent` when you compare `type`.
+
+The run waits until `on_event()` returns, and so does the event loop in the async
+runners. Do not write to a file, a database or the network in it. Put the event
+in a buffer, and let another thread do the slow part:
+
+```python
+from queue import SimpleQueue
+from threading import Thread
+
+from ladon import RunConfig, RunContext, RunEvent, run_plugin
+
+
+class Buffer:
+    def __init__(self) -> None:
+        self.events: SimpleQueue[RunEvent | None] = SimpleQueue()
+
+    def on_event(self, event: RunEvent) -> None:
+        self.events.put(event)
+
+
+def store(buffer: Buffer) -> None:
+    attempt = last_seq = 0
+    while (event := buffer.events.get()) is not None:
+        if event.schema != "ladon.run/1":
+            continue  # a later version, which may mean something else
+        if event.seq != last_seq + 1:
+            report_gap(event.run_id, last_seq, event.seq)
+        last_seq = event.seq
+        if event.type == "run_started":
+            attempt = event.identity.attempt
+        elif event.type == "leaf_finished":
+            leaf = (event.run_id, attempt, event.root_index, event.leaf_index)
+            save_leaf(leaf, event.outcome)
+        elif event.type == "run_finished":
+            save_run(event.record)
+
+
+buffer = Buffer()
+writer = Thread(target=store, args=(buffer,))
+writer.start()
+context = RunContext(observer=buffer)
+try:
+    run_plugin(plugin, client, RunConfig(), context=context)
+finally:
+    buffer.events.put(None)  # also when the call is refused
+    writer.join()
+```
+
+This buffer is for one run. If several runs share one, keep `attempt` and
+`last_seq` for each of them.
+
+What you can rely on:
+
+- Events of one run arrive in the order of `seq`, one at a time. Runs that share
+  an observer may call it at the same time.
+- The `failure` event of a leaf comes directly before its `leaf_finished`, and
+  `progress` directly after. In the async runners, leaves finish in any order, so
+  `leaf_index` does not go up one by one. Skipped leaves come last in their root.
+- `leaf_finished` comes before `on_progress` is called for that leaf, and before
+  another leaf takes its place.
+- `record` of `run_finished` is the object that the caller gets as `run_record`.
+- A plan made with a context is one run: its events start during planning and go
+  on when it is executed or closed. Planning without a context and calls that
+  are refused send nothing. Executing a plan made without one sends its branch
+  failures again.
+- A run started from a sink or callback does not inherit the observer.
+
+`leaf_finished` carries the record of the leaf. An observer that keeps all
+events therefore keeps all records in memory.
+
+An `Exception` from the observer does not affect the run. It is counted in
+`observer_errors` and logged once per event type. The record's
+`observer_errors` doesn't include an exception raised on `run_finished` itself.
+
+`KeyboardInterrupt` and other non-`Exception` errors interrupt the run as
+anywhere else: no further leaf starts, and `root_finished` and `run_finished`
+are still sent. Two kinds of leaves can then have no `leaf_finished`:
+
+- A leaf that was interrupted in the sink or callback. In the async runners, an
+  interruption in one leaf lets the other leaves in progress finish and send
+  theirs, but cancelling the run interrupts all of them.
+- Waiting leaves, if the observer interrupts while they are reported as
+  skipped. The rest of them are left out.
+
+A leaf whose own `failure` event the observer interrupts still gets its
+`leaf_finished`. An `on_event()` that is `async` is refused with `TypeError`
+when the `RunContext` is made.
+
+`progress` is a heartbeat. It is sent after the first leaf that ends when
+`heartbeat_interval_s` seconds have passed or `heartbeat_every_leaves` leaves
+have ended since the last one. There is no timer, so nothing is sent while a
+single leaf takes long. Its counts never go down; `expanded` may become `None`.
 
 ## Run record
 
@@ -396,6 +515,62 @@ typed plugin errors that determine runner recovery behaviour.
 ## current_run
 
 ::: ladon.run.current_run
+
+## RunObserver
+
+::: ladon.run.RunObserver
+
+## RunEvent
+
+::: ladon.run.RunEvent
+
+## RunStartedEvent
+
+::: ladon.run.RunStartedEvent
+
+## DiscoveryCompletedEvent
+
+::: ladon.run.DiscoveryCompletedEvent
+
+## DiscoveryFailedEvent
+
+::: ladon.run.DiscoveryFailedEvent
+
+## RootStartedEvent
+
+::: ladon.run.RootStartedEvent
+
+## FailureEvent
+
+::: ladon.run.FailureEvent
+
+## PlanningCompletedEvent
+
+::: ladon.run.PlanningCompletedEvent
+
+## LeafPhaseStartedEvent
+
+::: ladon.run.LeafPhaseStartedEvent
+
+## LeafFinishedEvent
+
+::: ladon.run.LeafFinishedEvent
+
+## ProgressEvent
+
+::: ladon.run.ProgressEvent
+
+## RunCounts
+
+::: ladon.run.RunCounts
+
+## RootFinishedEvent
+
+::: ladon.run.RootFinishedEvent
+
+## RunFinishedEvent
+
+::: ladon.run.RunFinishedEvent
 
 ## PlanAlreadyExecutedError
 

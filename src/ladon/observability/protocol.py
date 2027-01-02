@@ -1,12 +1,12 @@
 """DecisionTracker protocol and supporting types.
 
 Provides structured, persisted decision tracing for the multi-source
-resolution loop in ``MultiSourceSink``. Complements the aggregate metrics
-of ``MetricsBackend`` (ADR-009) with per-decision event records suitable
-for cross-run analysis and predicate calibration.
+resolution loop in ``MultiSourceSink``, as per-decision event records
+suitable for cross-run analysis and predicate calibration. The events of a
+run itself go to a ``ladon.run.RunObserver``.
 
 The ``NullDecisionTracker`` no-op default means adapters that don't need
-tracing pay zero overhead — the same pattern as ``NullMetrics``.
+tracing pay zero overhead.
 """
 
 from __future__ import annotations

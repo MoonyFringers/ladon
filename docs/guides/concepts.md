@@ -74,6 +74,11 @@ and whether a later run may succeed (`retryable`). This lets a caller
 distinguish a partial traversal from an individual leaf or persistence failure
 without parsing logs or messages.
 
+To follow a run while it happens, give it an observer:
+`RunContext(observer=...)`. It is told when each root and leaf ends, and gets
+the final record last. An interruption can leave out some leaves. See
+[Run events](../api/runner.md#run-events).
+
 The older `errors` field has the same failures as strings. Reading it is
 deprecated.
 

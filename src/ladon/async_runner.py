@@ -20,10 +20,11 @@ The plan/execute split (v0.3):
 
 Leaf workers stop on two conditions, both kept in the ``RootState``. A fatal
 plugin error or an interruption stops the run; ``ExpansionNotReadyError`` stops
-the root. A worker notes either before it releases its semaphore slot, and a
-queued worker checks for both once it has a slot, so no further leaf reaches
-the sink. Leaves already admitted finish first; then the interruption, the
-first fatal error or the first not-ready error is raised, in this order.
+the root. A worker notes either, and sends the events of its leaf, before it
+releases its semaphore slot. A queued worker checks for both once it has a
+slot, so no further leaf reaches the sink. Leaves already admitted finish first;
+then the interruption, the first fatal error or the first not-ready error is
+raised, in this order.
 
 ``asyncio.gather(return_exceptions=True)`` is used deliberately: without it,
 cancelling the run would not wait for the admitted leaves.
@@ -32,7 +33,6 @@ cancelling the run would not wait for the admitted leaves.
 from __future__ import annotations
 
 import asyncio
-import inspect
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
@@ -41,7 +41,6 @@ from typing import Any
 from typing_extensions import TypeVar
 
 from ladon._accounting import (
-    FATAL_PLUGIN_ERRORS,
     Leaf,
     PlanLifecycle,
     RootState,
@@ -55,28 +54,24 @@ from ladon.plugins.errors import (
     PartialExpansionError,
 )
 from ladon.run import (
-    Quarantined,
     RunContext,
-    RunIdentity,
-    bind_leaf,
     bind_run,
+    is_async_callable,
     make_identity,
     run_id_filter,
 )
 from ladon.runner import (
     CrawlPlan,
+    LeafPhase,
     PluginRunResult,
     RunConfig,
     RunResult,
     build_plan,
     check_expanders,
+    discovery_completed,
     discovery_raised,
     log_branch_failure,
-    log_empty_discovery,
-    log_leaf_exception,
-    log_leaf_problem,
     log_root_end,
-    report_progress,
     start_planned_root,
 )
 
@@ -145,18 +140,17 @@ async def async_run_crawl(
     identity = make_identity(context)
     with (
         bind_run(identity),
-        RunState(plugin, identity, top_ref=top_ref) as run,
+        RunState(plugin, identity, context, top_ref=top_ref) as run,
     ):
+        run.begin()
         root = run.start_root(top_ref)
-        await _run_root(root, identity, plugin, client, config, on_leaf)
-        if root.not_ready is not None:
-            raise root.not_ready
+        await _run_root(run, root, plugin, client, config, on_leaf)
         return run.result()
 
 
 async def _run_root(
+    run: RunState,
     root: RootState,
-    identity: RunIdentity,
     plugin: AsyncCrawlPlugin[Any, Any, AsyncLeafRecordT],
     client: AsyncHttpClientProtocol,
     config: RunConfig,
@@ -173,9 +167,9 @@ async def _run_root(
     leaves = await _expand(root, plugin, client)
     if root.not_ready is None:
         await _run_leaves(
+            run,
             root,
-            identity,
-            root.select(leaves, config.leaf_limit),
+            root.select(leaves, config),
             plugin,
             client,
             on_leaf,
@@ -231,8 +225,8 @@ async def _expand(
 
 
 async def _run_leaves(
+    run: RunState,
     root: RootState,
-    identity: RunIdentity,
     leaves: list[Leaf],
     plugin: AsyncCrawlPlugin[Any, Any, Any],
     client: AsyncHttpClientProtocol,
@@ -244,67 +238,35 @@ async def _run_leaves(
 ) -> None:
     """Phase 3: concurrent sink calls and callbacks, bounded by a semaphore."""
     semaphore = asyncio.Semaphore(concurrency)
-    done = 0
-
-    async def process(index: int, leaf: Leaf) -> None:
-        try:
-            record = await plugin.sink.consume(leaf.ref, client)
-            if isinstance(record, Quarantined):
-                root.outcomes["quarantined"] += 1
-                return
-        except Exception as exc:
-            outcome = root.consume_raised(index, leaf, exc)
-            log_leaf_problem(
-                logger, plugin.name, index, leaf, outcome, exc, planned=planned
-            )
-            if isinstance(exc, FATAL_PLUGIN_ERRORS):
-                raise
-            return
-        if callback is not None:
-            try:
-                await callback(
-                    record, leaf.ref if planned else leaf.parent_record
-                )
-            except Exception as exc:
-                outcome = root.callback_raised(index, leaf, exc)
-                log_leaf_problem(
-                    logger,
-                    plugin.name,
-                    index,
-                    leaf,
-                    outcome,
-                    exc,
-                    planned=planned,
-                )
-                return
-        root.outcomes["committed"] += 1
-
-    async def admitted(index: int, leaf: Leaf) -> None:
-        nonlocal done
-        try:
-            with bind_leaf(root.leaf_context(identity, index, leaf)):
-                await process(index, leaf)
-        except BaseException as exc:
-            root.leaf_escaped(exc)
-            if not isinstance(exc, Exception):
-                log_leaf_exception(exc, index, plugin.name)
-            raise
-        finally:
-            done += 1
-            report_progress(
-                logger, on_progress, plugin.name, index, done, len(leaves)
-            )
+    phase = LeafPhase(
+        run,
+        root,
+        logger,
+        len(leaves),
+        planned=planned,
+        on_progress=on_progress,
+    )
 
     async def worker(index: int, leaf: Leaf) -> None:
         async with semaphore:
             if root.closed:
                 return
-            root.admitted += 1
+            # What a leaf raises is kept in ``root`` before the slot is free:
+            # a Task would replace a CancelledError and let a KeyboardInterrupt
+            # crash the event loop.
             try:
-                await admitted(index, leaf)
+                with phase.admit(index) as work:
+                    with work.stage("consume"):
+                        work.consumed(
+                            await plugin.sink.consume(leaf.ref, client)
+                        )
+                    if callback is not None and work.outcome == "committed":
+                        with work.stage("callback"):
+                            await callback(
+                                work.record,
+                                leaf.ref if planned else leaf.parent_record,
+                            )
             except BaseException as exc:
-                # Kept, not raised: a Task would replace a CancelledError and
-                # let a KeyboardInterrupt crash the event loop.
                 root.leaf_escaped(exc)
 
     for outcome in await asyncio.gather(
@@ -314,7 +276,7 @@ async def _run_leaves(
         if outcome is not None:
             # A worker cancelled while it was queued.
             root.stopped_by(outcome)
-    root.raise_stop()
+    run.raise_stop()
 
 
 async def async_run_plugin(
@@ -374,18 +336,19 @@ async def async_run_plugin(
     identity = make_identity(context)
     with (
         bind_run(identity),
-        RunState(plugin, identity) as run,
+        RunState(plugin, identity, context) as run,
     ):
+        run.begin()
         try:
             run.read(await plugin.source.discover(client))
         except Exception as exc:
             discovery_raised(run, exc)
         else:
-            log_empty_discovery(run)
+            discovery_completed(run)
         for top_ref in run.known_roots:
             root = run.start_root(top_ref)
-            await _run_root(root, identity, plugin, client, config, on_leaf)
-            root.release_not_ready()
+            await _run_root(run, root, plugin, client, config, on_leaf)
+            run.finish_root()
         return run.plugin_result()
 
 
@@ -430,8 +393,9 @@ async def plan_crawl(
     identity = make_identity(context)
     with (
         bind_run(identity),
-        RunState(plugin, identity, top_ref=top_ref) as run,
+        RunState(plugin, identity, context, top_ref=top_ref) as run,
     ):
+        run.begin()
         plan = await _plan(run.start_root(top_ref), plugin, client)
         return replace(
             plan, context=context, _lifecycle=PlanLifecycle(context, run)
@@ -451,6 +415,7 @@ async def _plan(
     leaves = await _expand(root, plugin, client)
     if root.not_ready is not None:
         raise root.not_ready
+    root.planned()
     logger.info(
         "plan_crawl finished",
         extra={"plugin": plugin.name, "leaf_count": len(leaves)},
@@ -541,27 +506,24 @@ async def execute_plan(
                                 planned with a context.
     """
     identity = plan.check_executable(plugin, context)
-    if on_progress is not None and (
-        inspect.iscoroutinefunction(on_progress)
-        or inspect.iscoroutinefunction(type(on_progress).__call__)
-    ):
+    if on_progress is not None and is_async_callable(on_progress):
         raise TypeError(
             "on_progress must be a synchronous callable; async callables "
             "are not supported"
         )
     with (
         bind_run(identity),
-        plan.claim_run(plugin, identity) as run,
+        plan.claim_run(plugin, identity, context) as run,
     ):
         root = start_planned_root(run, plan)
-        leaves = root.select(map(Leaf, plan.leaves), config.leaf_limit)
+        leaves = root.select(map(Leaf, plan.leaves), config)
         logger.info(
             "execute_plan started",
             extra={"plugin": plugin.name, "leaf_count": len(leaves)},
         )
         await _run_leaves(
+            run,
             root,
-            identity,
             leaves,
             plugin,
             client,
@@ -571,6 +533,4 @@ async def execute_plan(
             on_progress=on_progress,
         )
         log_root_end(logger, "execute_plan", plugin.name, root)
-        if root.not_ready is not None:
-            raise root.not_ready
         return run.result()
