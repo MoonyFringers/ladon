@@ -611,17 +611,6 @@
   
 </li>
         
-          <li class="md-nav__item">
-  <a href="#changed_1" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Changed
-      
-    </span>
-  </a>
-  
-</li>
-        
       </ul>
     </nav>
   
@@ -1973,17 +1962,6 @@
   
 </li>
         
-          <li class="md-nav__item">
-  <a href="#changed_1" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Changed
-      
-    </span>
-  </a>
-  
-</li>
-        
       </ul>
     </nav>
   
@@ -2258,7 +2236,7 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
 <li><strong><code>ladon run-plugin</code></strong> (ADR-017, #195) — discovers and runs all roots of a
   plugin from the command line.</li>
 <li><strong>Generic SES protocol types</strong> — <code>Ref[RawT]</code>,
-  <code>Expansion[RecordT, ChildRawT]</code>, <code>Source</code>, <code>Expander</code>, <code>Sink</code>,
+  <code>Expansion[RecordT, ChildRefT]</code>, <code>Source</code>, <code>Expander</code>, <code>Sink</code>,
   <code>CrawlPlugin</code>, and <code>CrawlPlan</code> now preserve concrete adapter types under
   strict type checking. New <code>OnLeafCallback</code> / <code>OnPlannedLeafCallback</code> type
   aliases and async equivalents let adapter authors annotate callbacks
@@ -2294,12 +2272,20 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
 <li><strong><code>InputDataError</code></strong> — raise it from a sink when the source's data is at
   fault, for example for a withdrawn page. The failure gets
   <code>reason_category="input_data"</code> and is logged as a warning.</li>
-<li><strong><code>retryable = True</code></strong> on <code>RequestTimeoutError</code>, <code>TransientNetworkError</code> and
-  <code>RateLimitedError</code>: a later run may succeed. <code>raise ... from result.error</code>
-  passes it on to the <code>CrawlFailure</code>.</li>
+<li><strong><code>retryable = True</code></strong> on <code>RequestTimeoutError</code>, <code>TransientNetworkError</code>,
+  <code>RateLimitedError</code> and <code>CircuitOpenError</code>: a later run may succeed.
+  <code>raise ... from result.error</code> passes it on to the <code>CrawlFailure</code>.</li>
 </ul>
 <h3 id="breaking-changes">Breaking changes</h3>
 <ul>
+<li><strong>Planned-crawl callback keyword renamed</strong> —
+  <code>execute_plan_sync(..., on_leaf=...)</code> and <code>execute_plan(..., on_leaf=...)</code>
+  must now use <code>on_planned_leaf=</code>, making their <code>(leaf_record, leaf_ref)</code>
+  contract distinct from the runners' <code>(leaf_record, parent_record)</code> callback.</li>
+<li><strong>Type of the <code>client</code> parameter</strong> — the adapter protocols now pass a
+  <code>SyncHttpClientProtocol</code> or <code>AsyncHttpClientProtocol</code>. An adapter that
+  annotates <code>client</code> as <code>HttpClient</code> or <code>AsyncHttpClient</code> still runs, but fails
+  a strict type check until it uses the protocol.</li>
 <li><strong><code>RunResult.record</code> and <code>CrawlPlan.record</code> may be <code>None</code></strong> (ADR-017, #197) —
   when a <code>CancellationToken</code> stopped the run before the first expander. Without
   a token nothing changes.</li>
@@ -2408,13 +2394,6 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
   rate-limit slots instead of waking in a batch, and HALF_OPEN circuit
   breakers admit exactly one probe. Both guards are cancellation-safe and
   remain independent across hosts.</li>
-</ul>
-<h3 id="changed_1">Changed</h3>
-<ul>
-<li><strong>Breaking: planned-crawl callback keyword renamed</strong> —
-  <code>execute_plan_sync(..., on_leaf=...)</code> and <code>execute_plan(..., on_leaf=...)</code>
-  must now use <code>on_planned_leaf=</code>, making their <code>(leaf_record, leaf_ref)</code>
-  contract distinct from the runners' <code>(leaf_record, parent_record)</code> callback.</li>
 </ul>
 <hr />
 <h2 id="032-2026-06-08"><a href="https://github.com/MoonyFringers/ladon/compare/v0.3.1...v0.3.2">0.3.2</a> — 2026-06-08</h2>

@@ -2708,6 +2708,8 @@ request-level replay. Adapters propagate transience with
 plugins as <code>Result.error</code> values. <code>RequestTimeoutError</code>, <code>TransientNetworkError</code>,
 and <code>RateLimitedError</code> gain <code>retryable=True</code>, and the
 <code>TransientNetworkError</code> docstring adopts this meaning.</p>
+<p><strong>Amendment (2027-01-02):</strong> <code>CircuitOpenError</code> also has <code>retryable=True</code>
+because the host may have recovered by a later run.</p>
 <h3 id="7-leaf-accounting-and-terminal-snapshot">7. Leaf accounting and terminal snapshot</h3>
 <p>Selected leaves form a closed partition. When <code>accounting_complete=True</code>,
 core guarantees:</p>

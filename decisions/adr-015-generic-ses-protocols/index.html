@@ -1567,6 +1567,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#amendment-2027-01-02" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2027-01-02)
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1751,6 +1762,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#amendment-2027-01-02" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2027-01-02)
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1833,7 +1855,8 @@ caller can pass either shape to either function and get a plausible-looking
 <li><strong>D — Concrete unions at every boundary</strong></li>
 </ul>
 <h2 id="decision-outcome">Decision Outcome</h2>
-<p><strong>Chosen: Option A.</strong></p>
+<p><strong>Chosen: Option A.</strong> The child ref parameter was
+<a href="#amendment-2027-01-02">amended on 2027-01-02</a>.</p>
 <p><code>Ref[RawT]</code> and <code>Expansion[RecordT, ChildRawT]</code> become <code>Generic</code>, covariant
 — the same variance already used for the one existing generic in this
 codebase, <code>Result[T, E]</code> (<code>networking/types.py</code>). Both use
@@ -1914,6 +1937,13 @@ separately.</p>
 <li><strong>Bad</strong>: adds a new direct dependency, <code>typing_extensions&gt;=4.6</code> (needed
   for <code>TypeVar</code> defaults), already present transitively today.</li>
 </ul>
+<h3 id="amendment-2027-01-02">Amendment (2027-01-02)</h3>
+<p>The second parameter of <code>Expansion[RecordT, ChildRefT]</code> and the third
+parameter of <code>Expander</code> and <code>AsyncExpander</code> are the child ref type itself.
+The earlier raw type parameter excluded adapter-defined ref types, although
+the runners accept them and version 0.3.2 allowed them.</p>
+<p>An adapter that annotates <code>client</code> as a concrete client class does need a
+change to pass a strict type check: the client protocol.</p>
 <h2 id="rejected-options">Rejected Options</h2>
 <p><strong>B — status quo:</strong> leaves the three shipped example casts and the
 external <code>ladon-hackernews</code> <code># type: ignore[arg-type]</code> uncorrected; the

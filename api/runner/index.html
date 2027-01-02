@@ -4341,8 +4341,9 @@ in the async runners. An <code>Exception</code> from <code>on_progress</code> is
   and <code>"crawler_structural"</code> for everything else.</li>
 <li><code>retryable</code> says whether a <strong>later run</strong> may succeed. It is the first <code>bool</code>
   attribute of that name on the exception or along its <code>__cause__</code> chain.
-  <code>RequestTimeoutError</code>, <code>TransientNetworkError</code> and <code>RateLimitedError</code> have it
-  set to <code>True</code>, so <code>raise ... from result.error</code> passes it on.</li>
+  <code>RequestTimeoutError</code>, <code>TransientNetworkError</code>, <code>RateLimitedError</code> and
+  <code>CircuitOpenError</code> have it set to <code>True</code>, so <code>raise ... from result.error</code>
+  passes it on.</li>
 <li><code>parent_ref</code> is the ref that produced <code>ref</code>. It is <code>None</code> for the leaves of an
   executed plan, because a plan does not keep it.</li>
 </ul>

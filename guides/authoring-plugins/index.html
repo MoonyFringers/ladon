@@ -2089,7 +2089,8 @@ become a record, such as a withdrawn page or a missing mandatory field. Its
 failure has <code>reason_category="input_data"</code>, which separates it from a plugin
 that needs fixing, and it is logged as a warning.</p>
 <p>When a failed request is the reason, raise from its error. The failure is then
-<code>retryable</code> if the HTTP error is:</p>
+<code>retryable</code> if the HTTP error is a <code>RequestTimeoutError</code>,
+<code>TransientNetworkError</code>, <code>RateLimitedError</code> or <code>CircuitOpenError</code>:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">ladon</span><span class="w"> </span><span class="kn">import</span> <span class="n">InputDataError</span><span class="p">,</span> <span class="n">LeafUnavailableError</span>
 <a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>
 <a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="n">result</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">ref</span><span class="o">.</span><span class="n">url</span><span class="p">)</span>

@@ -2560,7 +2560,7 @@ must not construct their own HTTP sessions or import <code>requests</code> direc
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>Source  →  [Expander, ...]  →  Sink
 </code></pre></div>
 <p><code>Source[RefT]</code> produces top-level refs. Each
-<code>Expander[RefT, RecordT, ChildRawT]</code> takes a ref and returns an
+<code>Expander[RefT, RecordT, ChildRefT]</code> takes a ref and returns an
 <code>Expansion</code> (record + child refs). <code>Sink[RefT, RecordT]</code> takes a leaf
 ref and returns a final record. <code>CrawlPlugin[TopRefT, LeafRefT,
 LeafRecordT]</code> bundles all three.</p>
@@ -2725,7 +2725,7 @@ end before the first root is run.</p>
 
     <div class="doc doc-contents ">
             <p class="doc doc-class-bases">
-              Bases: <code><span title="typing_extensions.Protocol">Protocol</span>[<span title="ladon.plugins.protocol.ExpanderRefT_contra">ExpanderRefT_contra</span>, <span title="ladon.plugins.protocol.ExpanderRecordT_co">ExpanderRecordT_co</span>, <span title="ladon.plugins.protocol.ExpanderChildRawT_co">ExpanderChildRawT_co</span>]</code></p>
+              Bases: <code><span title="typing_extensions.Protocol">Protocol</span>[<span title="ladon.plugins.protocol.ExpanderRefT_contra">ExpanderRefT_contra</span>, <span title="ladon.plugins.protocol.ExpanderRecordT_co">ExpanderRecordT_co</span>, <span title="ladon.plugins.protocol.ExpanderChildRefT_co">ExpanderChildRefT_co</span>]</code></p>
 
 
 
@@ -2769,14 +2769,14 @@ end before the first root is run.</p>
 <a id="ladon.plugins.protocol.Expander--source--__codelineno-0-73" name="ladon.plugins.protocol.Expander--source--__codelineno-0-73"></a>    <span class="n">Protocol</span><span class="p">[</span>
 <a id="ladon.plugins.protocol.Expander--source--__codelineno-0-74" name="ladon.plugins.protocol.Expander--source--__codelineno-0-74"></a>        <span class="n">ExpanderRefT_contra</span><span class="p">,</span>
 <a id="ladon.plugins.protocol.Expander--source--__codelineno-0-75" name="ladon.plugins.protocol.Expander--source--__codelineno-0-75"></a>        <span class="n">ExpanderRecordT_co</span><span class="p">,</span>
-<a id="ladon.plugins.protocol.Expander--source--__codelineno-0-76" name="ladon.plugins.protocol.Expander--source--__codelineno-0-76"></a>        <span class="n">ExpanderChildRawT_co</span><span class="p">,</span>
+<a id="ladon.plugins.protocol.Expander--source--__codelineno-0-76" name="ladon.plugins.protocol.Expander--source--__codelineno-0-76"></a>        <span class="n">ExpanderChildRefT_co</span><span class="p">,</span>
 <a id="ladon.plugins.protocol.Expander--source--__codelineno-0-77" name="ladon.plugins.protocol.Expander--source--__codelineno-0-77"></a>    <span class="p">]</span>
 <a id="ladon.plugins.protocol.Expander--source--__codelineno-0-78" name="ladon.plugins.protocol.Expander--source--__codelineno-0-78"></a><span class="p">):</span>
 <a id="ladon.plugins.protocol.Expander--source--__codelineno-0-79" name="ladon.plugins.protocol.Expander--source--__codelineno-0-79"></a><span class="w">    </span><span class="sd">"""Expand one ref into a record plus child refs."""</span>
 <a id="ladon.plugins.protocol.Expander--source--__codelineno-0-80" name="ladon.plugins.protocol.Expander--source--__codelineno-0-80"></a>
 <a id="ladon.plugins.protocol.Expander--source--__codelineno-0-81" name="ladon.plugins.protocol.Expander--source--__codelineno-0-81"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">expand</span><span class="p">(</span>
 <a id="ladon.plugins.protocol.Expander--source--__codelineno-0-82" name="ladon.plugins.protocol.Expander--source--__codelineno-0-82"></a>        <span class="bp">self</span><span class="p">,</span> <span class="n">ref</span><span class="p">:</span> <span class="n">ExpanderRefT_contra</span><span class="p">,</span> <span class="n">client</span><span class="p">:</span> <span class="n">SyncHttpClientProtocol</span>
-<a id="ladon.plugins.protocol.Expander--source--__codelineno-0-83" name="ladon.plugins.protocol.Expander--source--__codelineno-0-83"></a>    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Expansion</span><span class="p">[</span><span class="n">ExpanderRecordT_co</span><span class="p">,</span> <span class="n">ExpanderChildRawT_co</span><span class="p">]:</span>
+<a id="ladon.plugins.protocol.Expander--source--__codelineno-0-83" name="ladon.plugins.protocol.Expander--source--__codelineno-0-83"></a>    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Expansion</span><span class="p">[</span><span class="n">ExpanderRecordT_co</span><span class="p">,</span> <span class="n">ExpanderChildRefT_co</span><span class="p">]:</span>
 <a id="ladon.plugins.protocol.Expander--source--__codelineno-0-84" name="ladon.plugins.protocol.Expander--source--__codelineno-0-84"></a><span class="w">        </span><span class="sd">"""Fetch ref, return its record and the child refs to process next.</span>
 <a id="ladon.plugins.protocol.Expander--source--__codelineno-0-85" name="ladon.plugins.protocol.Expander--source--__codelineno-0-85"></a>
 <a id="ladon.plugins.protocol.Expander--source--__codelineno-0-86" name="ladon.plugins.protocol.Expander--source--__codelineno-0-86"></a><span class="sd">        Return every child or raise: a shorter list looks complete, and the</span>
@@ -2883,7 +2883,7 @@ missing children are never retried. Test it with
 <span class="normal"><a href="#ladon.plugins.protocol.Expander.expand--source--__codelineno-0-94">94</a></span>
 <span class="normal"><a href="#ladon.plugins.protocol.Expander.expand--source--__codelineno-0-95">95</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="ladon.plugins.protocol.Expander.expand--source--__codelineno-0-81" name="ladon.plugins.protocol.Expander.expand--source--__codelineno-0-81"></a><span class="k">def</span><span class="w"> </span><span class="nf">expand</span><span class="p">(</span>
 <a id="ladon.plugins.protocol.Expander.expand--source--__codelineno-0-82" name="ladon.plugins.protocol.Expander.expand--source--__codelineno-0-82"></a>    <span class="bp">self</span><span class="p">,</span> <span class="n">ref</span><span class="p">:</span> <span class="n">ExpanderRefT_contra</span><span class="p">,</span> <span class="n">client</span><span class="p">:</span> <span class="n">SyncHttpClientProtocol</span>
-<a id="ladon.plugins.protocol.Expander.expand--source--__codelineno-0-83" name="ladon.plugins.protocol.Expander.expand--source--__codelineno-0-83"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Expansion</span><span class="p">[</span><span class="n">ExpanderRecordT_co</span><span class="p">,</span> <span class="n">ExpanderChildRawT_co</span><span class="p">]:</span>
+<a id="ladon.plugins.protocol.Expander.expand--source--__codelineno-0-83" name="ladon.plugins.protocol.Expander.expand--source--__codelineno-0-83"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Expansion</span><span class="p">[</span><span class="n">ExpanderRecordT_co</span><span class="p">,</span> <span class="n">ExpanderChildRefT_co</span><span class="p">]:</span>
 <a id="ladon.plugins.protocol.Expander.expand--source--__codelineno-0-84" name="ladon.plugins.protocol.Expander.expand--source--__codelineno-0-84"></a><span class="w">    </span><span class="sd">"""Fetch ref, return its record and the child refs to process next.</span>
 <a id="ladon.plugins.protocol.Expander.expand--source--__codelineno-0-85" name="ladon.plugins.protocol.Expander.expand--source--__codelineno-0-85"></a>
 <a id="ladon.plugins.protocol.Expander.expand--source--__codelineno-0-86" name="ladon.plugins.protocol.Expander.expand--source--__codelineno-0-86"></a><span class="sd">    Return every child or raise: a shorter list looks complete, and the</span>
@@ -3292,7 +3292,7 @@ implementation. They must not construct their own HTTP sessions or import
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>AsyncSource  →  [AsyncExpander, ...]  →  AsyncSink
 </code></pre></div>
 <p><code>AsyncSource[RefT]</code> discovers top-level refs. Each
-<code>AsyncExpander[RefT, RecordT, ChildRawT]</code> awaits a ref and returns an
+<code>AsyncExpander[RefT, RecordT, ChildRefT]</code> awaits a ref and returns an
 <code>Expansion</code>. <code>AsyncSink[RefT, RecordT]</code> awaits a leaf ref and returns a
 final record. <code>AsyncCrawlPlugin[TopRefT, LeafRefT, LeafRecordT]</code> bundles
 all three.</p>
@@ -3461,7 +3461,7 @@ synchronous iterable such as a generator, but not an async iterable.</p>
 
     <div class="doc doc-contents ">
             <p class="doc doc-class-bases">
-              Bases: <code><span title="typing_extensions.Protocol">Protocol</span>[<span title="ladon.plugins.async_protocol.AsyncExpanderRefT_contra">AsyncExpanderRefT_contra</span>, <span title="ladon.plugins.async_protocol.AsyncExpanderRecordT_co">AsyncExpanderRecordT_co</span>, <span title="ladon.plugins.async_protocol.AsyncExpanderChildRawT_co">AsyncExpanderChildRawT_co</span>]</code></p>
+              Bases: <code><span title="typing_extensions.Protocol">Protocol</span>[<span title="ladon.plugins.async_protocol.AsyncExpanderRefT_contra">AsyncExpanderRefT_contra</span>, <span title="ladon.plugins.async_protocol.AsyncExpanderRecordT_co">AsyncExpanderRecordT_co</span>, <span title="ladon.plugins.async_protocol.AsyncExpanderChildRefT_co">AsyncExpanderChildRefT_co</span>]</code></p>
 
 
 
@@ -3507,7 +3507,7 @@ synchronous iterable such as a generator, but not an async iterable.</p>
 <a id="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-81" name="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-81"></a>    <span class="n">Protocol</span><span class="p">[</span>
 <a id="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-82" name="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-82"></a>        <span class="n">AsyncExpanderRefT_contra</span><span class="p">,</span>
 <a id="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-83" name="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-83"></a>        <span class="n">AsyncExpanderRecordT_co</span><span class="p">,</span>
-<a id="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-84" name="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-84"></a>        <span class="n">AsyncExpanderChildRawT_co</span><span class="p">,</span>
+<a id="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-84" name="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-84"></a>        <span class="n">AsyncExpanderChildRefT_co</span><span class="p">,</span>
 <a id="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-85" name="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-85"></a>    <span class="p">]</span>
 <a id="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-86" name="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-86"></a><span class="p">):</span>
 <a id="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-87" name="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-87"></a><span class="w">    </span><span class="sd">"""Expand one ref into a record plus child refs, asynchronously."""</span>
@@ -3516,7 +3516,7 @@ synchronous iterable such as a generator, but not an async iterable.</p>
 <a id="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-90" name="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-90"></a>        <span class="bp">self</span><span class="p">,</span>
 <a id="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-91" name="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-91"></a>        <span class="n">ref</span><span class="p">:</span> <span class="n">AsyncExpanderRefT_contra</span><span class="p">,</span>
 <a id="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-92" name="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-92"></a>        <span class="n">client</span><span class="p">:</span> <span class="n">AsyncHttpClientProtocol</span><span class="p">,</span>
-<a id="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-93" name="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-93"></a>    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Expansion</span><span class="p">[</span><span class="n">AsyncExpanderRecordT_co</span><span class="p">,</span> <span class="n">AsyncExpanderChildRawT_co</span><span class="p">]:</span>
+<a id="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-93" name="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-93"></a>    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Expansion</span><span class="p">[</span><span class="n">AsyncExpanderRecordT_co</span><span class="p">,</span> <span class="n">AsyncExpanderChildRefT_co</span><span class="p">]:</span>
 <a id="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-94" name="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-94"></a><span class="w">        </span><span class="sd">"""Fetch ref, return its record and the child refs to process next.</span>
 <a id="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-95" name="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-95"></a>
 <a id="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-96" name="ladon.plugins.async_protocol.AsyncExpander--source--__codelineno-0-96"></a><span class="sd">        Return every child or raise: a shorter list looks complete, and the</span>
@@ -3631,7 +3631,7 @@ missing children are never retried. Test it with
 <a id="ladon.plugins.async_protocol.AsyncExpander.expand--source--__codelineno-0-90" name="ladon.plugins.async_protocol.AsyncExpander.expand--source--__codelineno-0-90"></a>    <span class="bp">self</span><span class="p">,</span>
 <a id="ladon.plugins.async_protocol.AsyncExpander.expand--source--__codelineno-0-91" name="ladon.plugins.async_protocol.AsyncExpander.expand--source--__codelineno-0-91"></a>    <span class="n">ref</span><span class="p">:</span> <span class="n">AsyncExpanderRefT_contra</span><span class="p">,</span>
 <a id="ladon.plugins.async_protocol.AsyncExpander.expand--source--__codelineno-0-92" name="ladon.plugins.async_protocol.AsyncExpander.expand--source--__codelineno-0-92"></a>    <span class="n">client</span><span class="p">:</span> <span class="n">AsyncHttpClientProtocol</span><span class="p">,</span>
-<a id="ladon.plugins.async_protocol.AsyncExpander.expand--source--__codelineno-0-93" name="ladon.plugins.async_protocol.AsyncExpander.expand--source--__codelineno-0-93"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Expansion</span><span class="p">[</span><span class="n">AsyncExpanderRecordT_co</span><span class="p">,</span> <span class="n">AsyncExpanderChildRawT_co</span><span class="p">]:</span>
+<a id="ladon.plugins.async_protocol.AsyncExpander.expand--source--__codelineno-0-93" name="ladon.plugins.async_protocol.AsyncExpander.expand--source--__codelineno-0-93"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Expansion</span><span class="p">[</span><span class="n">AsyncExpanderRecordT_co</span><span class="p">,</span> <span class="n">AsyncExpanderChildRefT_co</span><span class="p">]:</span>
 <a id="ladon.plugins.async_protocol.AsyncExpander.expand--source--__codelineno-0-94" name="ladon.plugins.async_protocol.AsyncExpander.expand--source--__codelineno-0-94"></a><span class="w">    </span><span class="sd">"""Fetch ref, return its record and the child refs to process next.</span>
 <a id="ladon.plugins.async_protocol.AsyncExpander.expand--source--__codelineno-0-95" name="ladon.plugins.async_protocol.AsyncExpander.expand--source--__codelineno-0-95"></a>
 <a id="ladon.plugins.async_protocol.AsyncExpander.expand--source--__codelineno-0-96" name="ladon.plugins.async_protocol.AsyncExpander.expand--source--__codelineno-0-96"></a><span class="sd">    Return every child or raise: a shorter list looks complete, and the</span>
@@ -4014,7 +4014,7 @@ single homogeneous sequence cannot express per-stage types; see ADR-015.</p>
 consumes them. The <code>raw</code> field on <code>Ref</code> carries house-specific data
 that does not fit the shared schema.</p>
 <p><code>Ref[RawT]</code> preserves adapter-specific raw context. <code>Expansion[RecordT,
-ChildRawT]</code> carries the current record and typed child refs to the next stage.</p>
+ChildRefT]</code> carries the current record and typed child refs to the next stage.</p>
 
 
 
@@ -4163,7 +4163,7 @@ needed by the expander). Omitting <code>raw</code> selects the default
 
     <div class="doc doc-contents ">
             <p class="doc doc-class-bases">
-              Bases: <code><span title="typing.Generic">Generic</span>[<span title="ladon.plugins.models.RecordT_co">RecordT_co</span>, <span title="ladon.plugins.models.ChildRawT_co">ChildRawT_co</span>]</code></p>
+              Bases: <code><span title="typing.Generic">Generic</span>[<span title="ladon.plugins.models.RecordT_co">RecordT_co</span>, <span title="ladon.plugins.models.ChildRefT_co">ChildRefT_co</span>]</code></p>
 
 
 
@@ -4190,7 +4190,7 @@ processed next (either expanded further or consumed by a Sink).</p>
 <span class="normal"><a href="#ladon.plugins.models.Expansion--source--__codelineno-0-66">66</a></span>
 <span class="normal"><a href="#ladon.plugins.models.Expansion--source--__codelineno-0-67">67</a></span>
 <span class="normal"><a href="#ladon.plugins.models.Expansion--source--__codelineno-0-68">68</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="ladon.plugins.models.Expansion--source--__codelineno-0-59" name="ladon.plugins.models.Expansion--source--__codelineno-0-59"></a><span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-<a id="ladon.plugins.models.Expansion--source--__codelineno-0-60" name="ladon.plugins.models.Expansion--source--__codelineno-0-60"></a><span class="k">class</span><span class="w"> </span><span class="nc">Expansion</span><span class="p">(</span><span class="n">Generic</span><span class="p">[</span><span class="n">RecordT_co</span><span class="p">,</span> <span class="n">ChildRawT_co</span><span class="p">]):</span>
+<a id="ladon.plugins.models.Expansion--source--__codelineno-0-60" name="ladon.plugins.models.Expansion--source--__codelineno-0-60"></a><span class="k">class</span><span class="w"> </span><span class="nc">Expansion</span><span class="p">(</span><span class="n">Generic</span><span class="p">[</span><span class="n">RecordT_co</span><span class="p">,</span> <span class="n">ChildRefT_co</span><span class="p">]):</span>
 <a id="ladon.plugins.models.Expansion--source--__codelineno-0-61" name="ladon.plugins.models.Expansion--source--__codelineno-0-61"></a><span class="w">    </span><span class="sd">"""Result of an Expander.expand() call.</span>
 <a id="ladon.plugins.models.Expansion--source--__codelineno-0-62" name="ladon.plugins.models.Expansion--source--__codelineno-0-62"></a>
 <a id="ladon.plugins.models.Expansion--source--__codelineno-0-63" name="ladon.plugins.models.Expansion--source--__codelineno-0-63"></a><span class="sd">    Carries the record for the expanded node plus the child refs to be</span>
@@ -4198,7 +4198,7 @@ processed next (either expanded further or consumed by a Sink).</p>
 <a id="ladon.plugins.models.Expansion--source--__codelineno-0-65" name="ladon.plugins.models.Expansion--source--__codelineno-0-65"></a><span class="sd">    """</span>
 <a id="ladon.plugins.models.Expansion--source--__codelineno-0-66" name="ladon.plugins.models.Expansion--source--__codelineno-0-66"></a>
 <a id="ladon.plugins.models.Expansion--source--__codelineno-0-67" name="ladon.plugins.models.Expansion--source--__codelineno-0-67"></a>    <span class="n">record</span><span class="p">:</span> <span class="n">RecordT_co</span>
-<a id="ladon.plugins.models.Expansion--source--__codelineno-0-68" name="ladon.plugins.models.Expansion--source--__codelineno-0-68"></a>    <span class="n">child_refs</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Ref</span><span class="p">[</span><span class="n">ChildRawT_co</span><span class="p">]]</span>
+<a id="ladon.plugins.models.Expansion--source--__codelineno-0-68" name="ladon.plugins.models.Expansion--source--__codelineno-0-68"></a>    <span class="n">child_refs</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">ChildRefT_co</span><span class="p">]</span>
 </code></pre></div></td></tr></table></div>
               </details>
 
