@@ -2207,6 +2207,11 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
 <h2 id="unreleased"><a href="https://github.com/MoonyFringers/ladon/compare/v0.3.2...HEAD">Unreleased</a></h2>
 <h3 id="added">Added</h3>
 <ul>
+<li><strong><code>ladon.testing</code></strong> (#200) — <code>assert_atomic_expansion()</code> and
+  <code>async_assert_atomic_expansion()</code> fail each distinct request of an expander
+  in turn, and check that it raises <code>PartialExpansionError</code> or
+  <code>ChildListUnavailableError</code>, or still returns every child. The rule, return
+  all children or raise, is now in the plugin authoring guide.</li>
 <li><strong>Cooperative cancellation</strong> (ADR-017, #197) — <code>RunContext(cancel=...)</code> takes a
   <code>CancellationToken</code>. After <code>cancel()</code>, leaves that have started finish and no
   further work starts. A run stopped this way returns normally with status
