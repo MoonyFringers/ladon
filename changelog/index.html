@@ -2207,6 +2207,13 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
 <h2 id="unreleased"><a href="https://github.com/MoonyFringers/ladon/compare/v0.3.2...HEAD">Unreleased</a></h2>
 <h3 id="added">Added</h3>
 <ul>
+<li><strong>Cooperative cancellation</strong> (ADR-017, #197) — <code>RunContext(cancel=...)</code> takes a
+  <code>CancellationToken</code>. After <code>cancel()</code>, leaves that have started finish and no
+  further work starts. A run stopped this way returns normally with status
+  <code>cancelled</code>, exact counts and <code>RunSnapshot.cancel_honoured</code>, so check
+  <code>run_record.status</code>. An error still propagates. If
+  planning is stopped, <code>CrawlPlan.run_record</code> is set and the plan cannot be
+  executed.</li>
 <li><strong>Run events</strong> (ADR-017, #196) — <code>RunContext(observer=...)</code> gets a typed event
   for everything that happens in a run, from <code>run_started</code> to <code>run_finished</code>,
   with every leaf outcome and failure in between. An interruption can leave out
@@ -2288,6 +2295,9 @@ Versioning follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versio
 </ul>
 <h3 id="breaking-changes">Breaking changes</h3>
 <ul>
+<li><strong><code>RunResult.record</code> and <code>CrawlPlan.record</code> may be <code>None</code></strong> (ADR-017, #197) —
+  when a <code>CancellationToken</code> stopped the run before the first expander. Without
+  a token nothing changes.</li>
 <li><strong>A plan made with a context runs once</strong> (ADR-017, #196) — a second
   <code>execute_plan*()</code> or <code>close()</code> raises <code>PlanAlreadyExecutedError</code>, a
   <code>ValueError</code>, also for filtered plans and copies and after an execution that

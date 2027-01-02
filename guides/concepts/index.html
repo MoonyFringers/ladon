@@ -1898,6 +1898,10 @@ returning from its Expander or Sink.</p>
 <p>Cancellation and other non-<code>Exception</code> <code>BaseException</code> subclasses also
 propagate unchanged. In particular, an async leaf cancellation is never
 reported as a completed crawl with that leaf counted as failed.</p>
+<p>To stop a run without interrupting a leaf, pass a <code>CancellationToken</code> in the
+<code>RunContext</code>: leaves that have started finish, and no further work starts. The
+run then returns normally, usually with status <code>cancelled</code>, so
+<a href="../../api/runner/#cancellation">check the status</a>.</p>
 <p>For the scheduling-boundary pattern, see <a href="../cookbook/#resume-a-not-ready-or-partial-crawl">Resume a not-ready or partial crawl</a>.</p>
 <h2 id="result-ok-and-err-http-outcomes-without-exceptions"><code>Result</code>, <code>Ok</code>, and <code>Err</code>: HTTP outcomes without exceptions</h2>
 <p>At the HTTP boundary, <code>HttpClient</code> returns a frozen <code>Result</code> rather than
