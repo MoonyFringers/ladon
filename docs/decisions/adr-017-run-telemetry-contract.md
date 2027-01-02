@@ -219,6 +219,9 @@ plugins as `Result.error` values. `RequestTimeoutError`, `TransientNetworkError`
 and `RateLimitedError` gain `retryable=True`, and the
 `TransientNetworkError` docstring adopts this meaning.
 
+**Amendment (2027-01-02):** `CircuitOpenError` also has `retryable=True`
+because the host may have recovered by a later run.
+
 ### 7. Leaf accounting and terminal snapshot
 
 Selected leaves form a closed partition. When `accounting_complete=True`,

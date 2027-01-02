@@ -191,7 +191,8 @@ failure has `reason_category="input_data"`, which separates it from a plugin
 that needs fixing, and it is logged as a warning.
 
 When a failed request is the reason, raise from its error. The failure is then
-`retryable` if the HTTP error is:
+`retryable` if the HTTP error is a `RequestTimeoutError`,
+`TransientNetworkError`, `RateLimitedError` or `CircuitOpenError`:
 
 ```python
 from ladon import InputDataError, LeafUnavailableError

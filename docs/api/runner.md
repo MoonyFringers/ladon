@@ -489,8 +489,9 @@ for failure in result.failures:
   and `"crawler_structural"` for everything else.
 - `retryable` says whether a **later run** may succeed. It is the first `bool`
   attribute of that name on the exception or along its `__cause__` chain.
-  `RequestTimeoutError`, `TransientNetworkError` and `RateLimitedError` have it
-  set to `True`, so `raise ... from result.error` passes it on.
+  `RequestTimeoutError`, `TransientNetworkError`, `RateLimitedError` and
+  `CircuitOpenError` have it set to `True`, so `raise ... from result.error`
+  passes it on.
 - `parent_ref` is the ref that produced `ref`. It is `None` for the leaves of an
   executed plan, because a plan does not keep it.
 

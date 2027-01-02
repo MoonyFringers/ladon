@@ -101,7 +101,7 @@ class _PreciseExpander:
         self,
         ref: Ref[dict[str, str]],
         client: SyncHttpClientProtocol,
-    ) -> Expansion[_DemoRecord, dict[str, int]]:
+    ) -> Expansion[_DemoRecord, Ref[dict[str, int]]]:
         return Expansion(
             _DemoRecord(),
             (Ref(f"{ref.url}/leaf", {"leaf_id": 7}),),

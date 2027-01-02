@@ -5,7 +5,7 @@ consumes them. The ``raw`` field on ``Ref`` carries house-specific data
 that does not fit the shared schema.
 
 ``Ref[RawT]`` preserves adapter-specific raw context. ``Expansion[RecordT,
-ChildRawT]`` carries the current record and typed child refs to the next stage.
+ChildRefT]`` carries the current record and typed child refs to the next stage.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from typing_extensions import TypeVar
 
 RawT = TypeVar("RawT", covariant=True, default=Mapping[str, object])
 RecordT_co = TypeVar("RecordT_co", covariant=True, default=object)
-ChildRawT_co = TypeVar("ChildRawT_co", covariant=True, default=object)
+ChildRefT_co = TypeVar("ChildRefT_co", covariant=True, default=object)
 
 _MISSING_RAW = object()
 
@@ -57,7 +57,7 @@ class Ref(Generic[RawT]):
 
 
 @dataclass(frozen=True)
-class Expansion(Generic[RecordT_co, ChildRawT_co]):
+class Expansion(Generic[RecordT_co, ChildRefT_co]):
     """Result of an Expander.expand() call.
 
     Carries the record for the expanded node plus the child refs to be
@@ -65,4 +65,4 @@ class Expansion(Generic[RecordT_co, ChildRawT_co]):
     """
 
     record: RecordT_co
-    child_refs: Sequence[Ref[ChildRawT_co]]
+    child_refs: Sequence[ChildRefT_co]

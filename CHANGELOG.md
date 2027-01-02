@@ -62,7 +62,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`ladon run-plugin`** (ADR-017, #195) — discovers and runs all roots of a
   plugin from the command line.
 - **Generic SES protocol types** — `Ref[RawT]`,
-  `Expansion[RecordT, ChildRawT]`, `Source`, `Expander`, `Sink`,
+  `Expansion[RecordT, ChildRefT]`, `Source`, `Expander`, `Sink`,
   `CrawlPlugin`, and `CrawlPlan` now preserve concrete adapter types under
   strict type checking. New `OnLeafCallback` / `OnPlannedLeafCallback` type
   aliases and async equivalents let adapter authors annotate callbacks
@@ -98,12 +98,20 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`InputDataError`** — raise it from a sink when the source's data is at
   fault, for example for a withdrawn page. The failure gets
   `reason_category="input_data"` and is logged as a warning.
-- **`retryable = True`** on `RequestTimeoutError`, `TransientNetworkError` and
-  `RateLimitedError`: a later run may succeed. `raise ... from result.error`
-  passes it on to the `CrawlFailure`.
+- **`retryable = True`** on `RequestTimeoutError`, `TransientNetworkError`,
+  `RateLimitedError` and `CircuitOpenError`: a later run may succeed.
+  `raise ... from result.error` passes it on to the `CrawlFailure`.
 
 ### Breaking changes
 
+- **Planned-crawl callback keyword renamed** —
+  `execute_plan_sync(..., on_leaf=...)` and `execute_plan(..., on_leaf=...)`
+  must now use `on_planned_leaf=`, making their `(leaf_record, leaf_ref)`
+  contract distinct from the runners' `(leaf_record, parent_record)` callback.
+- **Type of the `client` parameter** — the adapter protocols now pass a
+  `SyncHttpClientProtocol` or `AsyncHttpClientProtocol`. An adapter that
+  annotates `client` as `HttpClient` or `AsyncHttpClient` still runs, but fails
+  a strict type check until it uses the protocol.
 - **`RunResult.record` and `CrawlPlan.record` may be `None`** (ADR-017, #197) —
   when a `CancellationToken` stopped the run before the first expander. Without
   a token nothing changes.
@@ -212,13 +220,6 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   rate-limit slots instead of waking in a batch, and HALF_OPEN circuit
   breakers admit exactly one probe. Both guards are cancellation-safe and
   remain independent across hosts.
-
-### Changed
-
-- **Breaking: planned-crawl callback keyword renamed** —
-  `execute_plan_sync(..., on_leaf=...)` and `execute_plan(..., on_leaf=...)`
-  must now use `on_planned_leaf=`, making their `(leaf_record, leaf_ref)`
-  contract distinct from the runners' `(leaf_record, parent_record)` callback.
 
 ---
 

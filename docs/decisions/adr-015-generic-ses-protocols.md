@@ -57,7 +57,8 @@ caller can pass either shape to either function and get a plausible-looking
 
 ## Decision Outcome
 
-**Chosen: Option A.**
+**Chosen: Option A.** The child ref parameter was
+[amended on 2027-01-02](#amendment-2027-01-02).
 
 `Ref[RawT]` and `Expansion[RecordT, ChildRawT]` become `Generic`, covariant
 — the same variance already used for the one existing generic in this
@@ -144,6 +145,16 @@ separately.
   change for any caller using the keyword form.
 * **Bad**: adds a new direct dependency, `typing_extensions>=4.6` (needed
   for `TypeVar` defaults), already present transitively today.
+
+### Amendment (2027-01-02)
+
+The second parameter of `Expansion[RecordT, ChildRefT]` and the third
+parameter of `Expander` and `AsyncExpander` are the child ref type itself.
+The earlier raw type parameter excluded adapter-defined ref types, although
+the runners accept them and version 0.3.2 allowed them.
+
+An adapter that annotates `client` as a concrete client class does need a
+change to pass a strict type check: the client protocol.
 
 ## Rejected Options
 

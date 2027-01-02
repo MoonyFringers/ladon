@@ -125,7 +125,7 @@ class _PreciseAsyncExpander:
         self,
         ref: Ref[dict[str, str]],
         client: AsyncHttpClientProtocol,
-    ) -> Expansion[_DemoRecord, dict[str, int]]:
+    ) -> Expansion[_DemoRecord, Ref[dict[str, int]]]:
         return Expansion(
             _DemoRecord(),
             (Ref(f"{ref.url}/leaf", {"leaf_id": 7}),),
