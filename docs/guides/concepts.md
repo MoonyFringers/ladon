@@ -129,6 +129,11 @@ Cancellation and other non-`Exception` `BaseException` subclasses also
 propagate unchanged. In particular, an async leaf cancellation is never
 reported as a completed crawl with that leaf counted as failed.
 
+To stop a run without interrupting a leaf, pass a `CancellationToken` in the
+`RunContext`: leaves that have started finish, and no further work starts. The
+run then returns normally, usually with status `cancelled`, so
+[check the status](../api/runner.md#cancellation).
+
 For the scheduling-boundary pattern, see [Resume a not-ready or partial crawl](cookbook.md#resume-a-not-ready-or-partial-crawl).
 
 ## `Result`, `Ok`, and `Err`: HTTP outcomes without exceptions

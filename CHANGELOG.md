@@ -11,6 +11,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Cooperative cancellation** (ADR-017, #197) — `RunContext(cancel=...)` takes a
+  `CancellationToken`. After `cancel()`, leaves that have started finish and no
+  further work starts. A run stopped this way returns normally with status
+  `cancelled`, exact counts and `RunSnapshot.cancel_honoured`, so check
+  `run_record.status`. An error still propagates. If
+  planning is stopped, `CrawlPlan.run_record` is set and the plan cannot be
+  executed.
 - **Run events** (ADR-017, #196) — `RunContext(observer=...)` gets a typed event
   for everything that happens in a run, from `run_started` to `run_finished`,
   with every leaf outcome and failure in between. An interruption can leave out
@@ -92,6 +99,9 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Breaking changes
 
+- **`RunResult.record` and `CrawlPlan.record` may be `None`** (ADR-017, #197) —
+  when a `CancellationToken` stopped the run before the first expander. Without
+  a token nothing changes.
 - **A plan made with a context runs once** (ADR-017, #196) — a second
   `execute_plan*()` or `close()` raises `PlanAlreadyExecutedError`, a
   `ValueError`, also for filtered plans and copies and after an execution that

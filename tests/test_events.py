@@ -29,6 +29,7 @@ from typing_extensions import assert_type
 import ladon
 from ladon import (
     AssetDownloadError,
+    CancellationToken,
     CrawlPlan,
     EmptyDiscovery,
     Expansion,
@@ -219,21 +220,30 @@ class _Sync:
         *,
         on_progress: Callable[[int, int], None] | None = None,
         derive: Callable[[CrawlPlan[Any]], CrawlPlan[Any]] = lambda plan: plan,
+        cancel: CancellationToken | None = None,
         **config: Any,
     ) -> Any:
-        """Run one of ``_WAYS``, one leaf at a time unless told otherwise."""
+        """Run one of ``_WAYS``, one leaf at a time unless told otherwise.
+
+        The way ``"planning"`` is only the first half of ``"contextual"``.
+        """
         crawl, plugin, plan_crawl, execute = self.functions
         a = cast(Any, adapter)
         settings = RunConfig(**{"async_concurrency": 1, **config})
         rest = (_CLIENT, settings, a.callback)
         context = RunContext(
-            run_id="mine", labels={"env": "test"}, observer=observer
+            run_id="mine",
+            labels={"env": "test"},
+            observer=observer,
+            cancel=cancel,
         )
         if way == "crawl":
             return _wait(crawl(_TOP, a, *rest, context=context))
         if way == "plugin":
             return _wait(plugin(a, *rest, context=context))
         bound = {"context": context}
+        if way == "planning":
+            return _wait(plan_crawl(_TOP, a, _CLIENT, **bound))
         early, late = (bound, {}) if way == "contextual" else ({}, bound)
         plan = derive(_wait(plan_crawl(_TOP, a, _CLIENT, **early)))
         return _wait(execute(plan, a, *rest, on_progress, **late))
@@ -349,6 +359,10 @@ class _Rebuilt:
             assert {name: counts[name] for name in _SUMMED} == root
             assert event.root_index == len(self.roots) - 1
             values["roots_not_ready"] += event.counts.not_ready
+            values["cancel_honoured"] |= event.counts.cancel_honoured
+        elif event.type == "run_finished":
+            # A stop outside a root is told only here.
+            values["cancel_honoured"] |= event.record.cancel_honoured
 
     def summed(self) -> dict[str, Any]:
         sums: dict[str, Any] = {}
@@ -469,9 +483,11 @@ def _observe(call: Callable[..., Any], *args: Any, **kwargs: Any) -> _Seen:
         assert part.run_record is record
     if result is not None and hasattr(result, "roots"):
         ended = [e for e in observer.events if e.type == "root_finished"]
-        assert [(r.index, r.ref, r.status.value) for r in result.roots] == [
-            (e.root_index, e.ref, e.status.value) for e in ended
-        ]
+        told = [(e.root_index, e.ref, e.status.value) for e in ended]
+        roots = [(r.index, r.ref, r.status.value) for r in result.roots]
+        assert roots[: len(told)] == told
+        skipped = [status for _, _, status in roots[len(told) :]]
+        assert skipped == ["skipped"] * record.roots_skipped
     return _Seen(result, error, record, observer.events, observer.types)
 
 
@@ -559,7 +575,7 @@ def test_context_with_an_observer() -> None:
 
     observer = Unhashable()
     context = RunContext(run_id="r", observer=observer)
-    assert fields(RunContext)[-1].name == "observer"
+    assert fields(RunContext)[-2].name == "observer"
     hash(context)  # Must not raise.
     assert context == RunContext(run_id="r", observer=observer)
     assert context != RunContext(run_id="r")
@@ -758,7 +774,9 @@ def _check_status(seen: _Seen) -> None:
     assert seen.record.status is status_of(
         cast(Any, values),
         fatal=rebuilt.fatal,
-        cancelled=not seen.record.accounting_complete,
+        cancelled=(
+            values["cancel_honoured"] or not seen.record.accounting_complete
+        ),
         discovery=rebuilt.discovery,
         roots_started=values["roots_started"],
         roots_not_ready=values["roots_not_ready"],

@@ -16,11 +16,12 @@ from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Generic, Literal, Protocol, cast
+from typing import Generic, Literal, NoReturn, Protocol, cast
 
 from typing_extensions import TypeVar
 
 __all__ = [
+    "CancellationToken",
     "CrawlFailure",
     "DiscoveryCompletedEvent",
     "DiscoveryFailedEvent",
@@ -89,6 +90,50 @@ def is_async_callable(function: object) -> bool:
     )
 
 
+class CancellationToken:
+    """Stops a run between two pieces of work, as ``RunContext(cancel=...)``.
+
+    After :meth:`cancel`, leaves that have started finish and no further work
+    starts. The run then returns normally with status ``cancelled``, unless an
+    error ends it. Called during the last leaf, it changes nothing. There is no
+    way to take it back.
+
+    :meth:`cancel` may be called from any thread, from a signal handler and
+    from anything the run calls, such as an observer, and more than once. One
+    token may serve several runs, and may be set before a run starts.
+
+    A copy is the token itself, and pickling raises ``TypeError``: a real copy
+    would never see :meth:`cancel`.
+    """
+
+    def __init__(self) -> None:
+        # Not a threading.Event: its set() takes a lock that is not reentrant,
+        # so a signal handler calling it could deadlock with the thread it
+        # interrupted. Setting an attribute is atomic, also without the GIL.
+        self._cancelled = False
+
+    def cancel(self) -> None:
+        """Ask every run that has this token to stop."""
+        self._cancelled = True
+
+    @property
+    def cancelled(self) -> bool:
+        """Whether :meth:`cancel` was called."""
+        return self._cancelled
+
+    def __copy__(self) -> CancellationToken:
+        return self
+
+    def __deepcopy__(self, memo: dict[int, object]) -> CancellationToken:
+        return self
+
+    def __reduce__(self) -> NoReturn:
+        raise TypeError(
+            "a CancellationToken cannot be pickled, because the copy would "
+            "not see cancel()"
+        )
+
+
 @dataclass(frozen=True)
 class RunContext:
     """Caller-supplied description of a run, passed as ``context=``.
@@ -98,12 +143,14 @@ class RunContext:
     ``parent_run_id`` links related runs and ``attempt`` counts from 1.
     ``labels`` are copied into a read-only mapping and treated as opaque.
     ``observer`` receives the events of the run, see :class:`RunObserver`. It
-    is not part of the :class:`RunIdentity`.
+    is not part of the :class:`RunIdentity`. ``cancel`` is a token that can stop
+    the run, see :class:`CancellationToken`, and is not part of it either.
 
     Raises:
         ValueError: ``run_id`` is empty, or ``attempt`` is below 1.
-        TypeError:  ``attempt`` is not an ``int``, or is a ``bool``, or the
-            observer's ``on_event`` is async.
+        TypeError:  ``attempt`` is not an ``int``, or is a ``bool``, the
+            observer's ``on_event`` is async, or ``cancel`` is something else
+            than a :class:`CancellationToken`.
     """
 
     run_id: str | None = None
@@ -113,6 +160,7 @@ class RunContext:
         default_factory=dict[str, str], hash=False
     )
     observer: RunObserver | None = field(default=None, hash=False)
+    cancel: CancellationToken | None = field(default=None, hash=False)
 
     def __post_init__(self) -> None:
         # resolve_multi() reads an empty ID as "none given", so accepting one
@@ -133,6 +181,12 @@ class RunContext:
             raise TypeError(
                 "observer.on_event must be a synchronous callable; async "
                 "callables are not supported"
+            )
+        cancel = cast(object, self.cancel)
+        if cancel is not None and not isinstance(cancel, CancellationToken):
+            raise TypeError(
+                "cancel must be a CancellationToken, got "
+                f"{type(cancel).__name__}"
             )
         object.__setattr__(self, "labels", _Labels(self.labels))
 
@@ -306,7 +360,10 @@ class InputDataError(Exception):
 
 
 class PlanAlreadyExecutedError(ValueError):
-    """A plan made with a context was executed or closed before.
+    """A plan made with a context was executed or closed before, or stopped.
+
+    Stopped means that a :class:`CancellationToken` ended the run while
+    planning.
 
     Such a plan is one run, and a run can end only once. Plans derived from it
     by filtering or copying belong to the same run. Nothing was executed by the
@@ -542,7 +599,8 @@ class RunSnapshot:
             fatal error is included.
         observer_errors: How often the observer raised an ``Exception`` before
             this record was sent to it.
-        cancel_honoured: Always ``False`` in this version.
+        cancel_honoured: Whether a :class:`CancellationToken` stopped the run.
+            ``False`` if it was set too late to stop anything.
         status: How the run ended.
         accounting_complete: ``False`` when a ``KeyboardInterrupt``, a
             cancellation or another non-``Exception`` interrupted the run. The

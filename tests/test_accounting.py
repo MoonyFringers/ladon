@@ -805,7 +805,8 @@ def test_fatal_error_skips_the_remaining_roots(
 def test_unstarted_roots_are_listed_as_skipped() -> None:
     run = RunState(_Adapter(), make_identity(None))
     run.read(_ROOTS)
-    run.start_root(_ONE).record = "one"
+    root = run.start_root(_ONE)
+    root.record, root.expanded = "one", 0
     result = run.plugin_result()
     assert [(r.index, r.ref, r.status, r.record) for r in result.roots] == [
         (0, _ONE, RootStatus.DONE, "one"),
