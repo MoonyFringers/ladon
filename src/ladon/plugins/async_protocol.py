@@ -93,6 +93,10 @@ class AsyncExpander(
     ) -> Expansion[AsyncExpanderRecordT_co, AsyncExpanderChildRawT_co]:
         """Fetch ref, return its record and the child refs to process next.
 
+        Return every child or raise: a shorter list looks complete, and the
+        missing children are never retried. Test it with
+        :func:`~ladon.testing.async_assert_atomic_expansion`.
+
         Raises:
             ExpansionNotReadyError: ref is not yet ready to be expanded.
             PartialExpansionError: child list is incomplete.

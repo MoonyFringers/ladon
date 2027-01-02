@@ -49,6 +49,13 @@ methods and accept `AsyncHttpClientProtocol` instead of
 
 ::: ladon.plugins.models
 
+## Test helpers
+
+See [Return all children or raise](../guides/authoring-plugins.md#return-all-children-or-raise).
+`ladon.testing` is not imported by `ladon` and doesn't need pytest.
+
+::: ladon.testing
+
 ## Errors
 
 A Sink or callback can also raise
